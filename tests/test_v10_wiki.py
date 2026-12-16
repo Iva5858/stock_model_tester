@@ -68,6 +68,15 @@ def test_parse_search_and_company_check():
     assert not wa.is_company_entity(person) and not wa.is_company_entity({})
 
 
+def test_accept_search_hit_is_strict():
+    company = {"claims": {"P414": [{}]}}
+    assert wa.accept_search_hit("PayPal", ["PayPal", "PAYPAL HOLDINGS, INC."], company) == (1.0, "PayPal")
+    assert wa.accept_search_hit("PayPal", ["PayPal"], {}) is None                  # not a company
+    assert wa.accept_search_hit("FedEx", ["FedEx Freight"], company) is None       # parent, not the spin-off
+    assert wa.accept_search_hit("Federal Home Loan Banks", ["FEDERAL HOME LOAN MORTGAGE CORP"],
+                                company) is None
+
+
 def test_parse_redirects_follows_chain():
     payload = {"query": {"normalized": [{"from": "apple_Inc.", "to": "Apple_Inc."}],
                          "redirects": [{"from": "Facebook, Inc.", "to": "Meta Platforms"},

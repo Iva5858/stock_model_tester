@@ -17,9 +17,10 @@ Ticker -> article mapping
      names of every CIK that used the ticker). Reused tickers whose
      candidates all fail are dropped, never guessed.
   3. Fallback for tickers with no surviving candidate: the Wikipedia search
-     API on the company name; the top hit only, kept when its Wikidata item
-     looks like a company (``P414``/``P946``/``P452`` or a company class in
-     ``P31``) and it passes the same name filter.
+     API on the primary company name; the top hit only, kept when its
+     Wikidata item looks like a company (``P414``/``P946``/``P452`` or a
+     company class in ``P31``) and its title equals a reference name
+     (compact form; stricter than step 2).
   4. Redirects: titles are resolved to today's title. Pageviews of old
      titles that now redirect are not added (known limitation, logged).
 
@@ -76,6 +77,7 @@ COMPANY_CLASSES = {"Q4830453", "Q891723", "Q783794", "Q6881511", "Q167037", "Q16
                    "Q22687", "Q1589009", "Q658255", "Q2005696", "Q1631111", "Q219577"}
 COMPANY_PROPS = ("P414", "P946", "P452")
 MIN_SIMILARITY = 0.3
+SEARCH_MIN_SIMILARITY = 1.0
 RECHECK_DAYS = 3       # re-fetch the last days of a series (late corrections)
 
 SPARQL_QUALIFIER = """SELECT ?item ?ticker ?exch ?start ?end ?article WHERE {
@@ -195,8 +197,9 @@ def choose_articles(cands: pd.DataFrame, ref_names: dict[str, list[str]],
 
     Each candidate's similarity is ``candidate_similarity`` of its article
     title to the ticker's reference names (priority ordered). The best one is
-    kept if it reaches ``min_similarity``. Equal similarities are split by ``raw_overlap`` with the matched name, then by a listing without an
-    end date, then the qualifier source. A tie between different articles
+    kept if it reaches ``min_similarity``. Equal similarities are split by
+    ``raw_overlap`` with the matched name, then by a listing without an end
+    date, then the qualifier source. A tie between different articles
     that this cannot break is dropped as doubtful, as is a ticker without
     any reference name.
     """
@@ -335,9 +338,13 @@ def reference_names(sec_dir: Path | str = SEC_FILINGS_DIR) -> dict[str, list[str
 
 # ── network ──────────────────────────────────────────────────────────────────
 
-def _get_json(url: str, params: dict | None = None, rps: float = 1.0, retries: int = 5,
+def _get_json(url: str, params: dict | None = None, rps: float = 1.0, retries: int = 10,
               accept: str = "application/json") -> dict | None:
-    """GET JSON at most ``rps`` requests a second; ``None`` on HTTP 404."""
+    """GET JSON at most ``rps`` requests a second; ``None`` on HTTP 404.
+
+    HTTP 429 (Wikimedia throttles clients without a contact address hard)
+    waits the ``Retry-After`` seconds, at least an exponential backoff.
+    """
     import requests
 
     for attempt in range(retries):
@@ -358,7 +365,11 @@ def _get_json(url: str, params: dict | None = None, rps: float = 1.0, retries: i
         if r.status_code == 404:
             return None
         logger.warning("wiki %s -> HTTP %s, retrying", url, r.status_code)
-        time.sleep(2 ** (attempt + 2))
+        try:
+            after = float(r.headers.get("Retry-After", 0))
+        except ValueError:
+            after = 0.0
+        time.sleep(min(120.0, max(after, 2.0 ** (attempt + 1))))
     raise RuntimeError(f"wiki request kept failing: {url}")
 
 
@@ -371,13 +382,29 @@ def wikidata_candidates() -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True).drop_duplicates()
 
 
-def search_fallback(names: list[str], min_similarity: float = MIN_SIMILARITY) -> dict | None:
-    """Top Wikipedia search hit for the first reference name, if it is a company article."""
+def accept_search_hit(title: str, names: list[str], entity: dict) -> tuple[float, str] | None:
+    """(similarity, matched name) if a search hit is kept, else ``None``.
+
+    Stricter than the Wikidata path, because a search hit was not found
+    through the ticker: the entity must look like a company and the title's
+    compact name must equal one reference name's (similarity 1.0), so
+    "FedEx" for FedEx Freight or "Federal Home Loan Banks" for Freddie Mac
+    are dropped.
+    """
+    if not is_company_entity(entity):
+        return None
+    for n in names:
+        if name_similarity(title, n) >= SEARCH_MIN_SIMILARITY:
+            return 1.0, n
+    return None
+
+
+def search_fallback(names: list[str]) -> dict | None:
+    """Top Wikipedia search hit for the primary reference name, if ``accept_search_hit``."""
     if not names:
         return None
-    name = names[0]
     hit = parse_search(_get_json(WIKI_API, {
-        "action": "query", "format": "json", "generator": "search", "gsrsearch": name,
+        "action": "query", "format": "json", "generator": "search", "gsrsearch": names[0],
         "gsrlimit": 1, "gsrnamespace": 0, "prop": "pageprops", "ppprop": "wikibase_item",
         "redirects": 1}) or {})
     if hit is None or not hit[1]:
@@ -385,13 +412,10 @@ def search_fallback(names: list[str], min_similarity: float = MIN_SIMILARITY) ->
     title, item = hit
     ent = (_get_json(WIKIDATA_API, {"action": "wbgetentities", "ids": item, "props": "claims",
                                     "format": "json"}) or {}).get("entities", {}).get(item, {})
-    if not is_company_entity(ent):
+    ok = accept_search_hit(title, names, ent)
+    if ok is None:
         return None
-    sim, ref = max(((name_similarity(title, n) - 0.01 * i, n) for i, n in enumerate(names)),
-                   key=lambda x: x[0])
-    if sim < min_similarity:
-        return None
-    return {"article": title, "item": item, "source": "search", "similarity": sim, "ref_name": ref}
+    return {"article": title, "item": item, "source": "search", "similarity": ok[0], "ref_name": ok[1]}
 
 
 def resolve_titles(titles: list[str]) -> dict[str, str]:
@@ -466,7 +490,7 @@ def _flush(cache_dir: Path, store: pd.DataFrame, new: list[pd.DataFrame], fetche
 
 
 def download(articles: list[str] | None = None, end: str | pd.Timestamp | None = None,
-             cache_dir: Path | str = CACHE_DIR, rps: float = 8.0, flush_every: int = 50) -> pd.DataFrame:
+             cache_dir: Path | str = CACHE_DIR, rps: float = 1.0, flush_every: int = 25) -> pd.DataFrame:
     """Fetch (resumably) the daily user pageviews of every mapped article.
 
     Each article is fetched from the day after its last fetched day (minus
