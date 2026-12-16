@@ -1,14 +1,20 @@
 """Production entry point.
 
-    python -m trading.deploy.main run --config trading/deploy/production.yaml --phase auto
-    python -m trading.deploy.main run ... --phase pre-close --dry-run --force-time
-    python -m trading.deploy.main daemon --config ...      # cloud VM / Docker: loop forever
-    python -m trading.deploy.main status --config ...
-    python -m trading.deploy.main kill on|off --config ...
-    python -m trading.deploy.main retire status|off --config ...    # hard decommission rule
-    python -m trading.deploy.main flow --amount -500 --config ...   # record a withdrawal
-    python -m trading.deploy.main backtest-risk --config ...        # overlay vs no overlay
+Account files live in trading/deploy/accounts/ (production.yaml is only a
+template). Commands without --config act on every account file.
+
+    python -m trading.deploy.main run --phase auto           # every account: whatever is due
+    python -m trading.deploy.main run --config A.yaml --phase pre-close --dry-run --force-time
+    python -m trading.deploy.main daemon                     # cloud VM / Docker: loop forever
+    python -m trading.deploy.main status                     # every account (or --config A.yaml)
+    python -m trading.deploy.main kill on|off                # shared kill switch
+    python -m trading.deploy.main retire status              # every account
+    python -m trading.deploy.main retire off --config A.yaml       # one account, required
+    python -m trading.deploy.main flow --amount -500 --config A.yaml   # one account, required
+    python -m trading.deploy.main backtest-risk --config A.yaml    # overlay vs no overlay
     python -m trading.deploy.main notify-test                       # Slack / Discord hookup
+    python -m trading.deploy.main scoreboard [--post]               # weekly table of all accounts
+    python -m trading.deploy.main health [--days 5]                 # PASS/FAIL ops check
 
 ``--phase auto`` decides from the exchange clock what (if anything) is due,
 so the scheduler can simply call it every few minutes: on this Mac via
@@ -98,29 +104,30 @@ def make_alert(cfg: TradingConfig):
     return alert
 
 
-def build_trader(cfg: TradingConfig, refresh: bool = True):
-    from trading.deploy.signals import make_closes_fn, make_target_fn, splits_today
+def _make_broker(cfg: TradingConfig):
+    """The account's broker (no go-live gate: callers that trade check it first)."""
     from trading.live import get_broker_class
+    b = cfg.broker
+    if b.name == "sim":
+        return get_broker_class("sim")(Path(b.sim_state_file), b.sim_starting_cash)
+    return get_broker_class(b.name)(mode=b.mode)
+
+
+def build_trader(cfg: TradingConfig, refresh: bool = True):
+    from trading.deploy.signals import make_closes_fn, make_opens_fn, make_target_fn, splits_today
     from trading.live.trader import Trader
 
     b = cfg.broker
     if b.mode == "live":                       # real money: a clean paper record first
         from trading.deploy.golive import check_go_live
         check_go_live(cfg)
-    if b.name == "sim":
-        broker = get_broker_class("sim")(Path(b.sim_state_file), b.sim_starting_cash)
-    else:
-        broker = get_broker_class(b.name)(mode=b.mode)
+    broker = _make_broker(cfg)
     today = broker.session().now_et.date()
     trader = Trader(cfg, broker, make_target_fn(cfg, today, refresh=refresh),
                     alert_fn=make_alert(cfg), split_fn=splits_today)
     held = lambda: set(broker.positions()) | {o["symbol"] for o in broker.open_orders()}  # noqa: E731
     trader.closes_fn = make_closes_fn(held, today)
-    try:                                       # today's opens fill the simulator's market-on-open orders
-        from trading.deploy.signals import make_opens_fn
-        trader.opens_fn = make_opens_fn(held, today)
-    except ImportError:
-        trader.opens_fn = None
+    trader.opens_fn = make_opens_fn(held, today)   # today's opens fill the simulator's market-on-open orders
     return trader
 
 
@@ -307,11 +314,10 @@ def health(config_paths, days):
 
 
 @cli.command("notify-test")
-@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+@click.option("--config", "config_path", default=None, help="Defaults to the first account file.")
 def notify_test(config_path):
     """Send a test message to the Slack / Discord webhook."""
-    load_secrets()
-    cfg = _cfg(config_path)
+    cfg = _cfg(config_path or _account_configs(())[0])
     n = make_notifier(cfg)
     if not n.enabled:
         raise click.ClickException(f"{cfg.alert_webhook_env} is not set in {SECRETS}")
@@ -322,14 +328,18 @@ def notify_test(config_path):
 
 
 @cli.command()
-@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
-def status(config_path):
+@click.option("--config", "config_paths", multiple=True, help="Default: every account file.")
+def status(config_paths):
     """Account, positions, risk state and the last journal entries."""
-    cfg = _cfg(config_path)
-    from trading.live import get_broker_class
+    for i, path in enumerate(_account_configs(config_paths)):
+        if i:
+            click.echo("")
+        _status_one(_cfg(path))
+
+
+def _status_one(cfg: TradingConfig) -> None:
     b = cfg.broker
-    broker = (get_broker_class("sim")(Path(b.sim_state_file), b.sim_starting_cash) if b.name == "sim"
-              else get_broker_class(b.name)(mode=b.mode))
+    broker = _make_broker(cfg)
     acct = broker.account()
     click.echo(f"account {cfg.account_name}  broker {b.name} ({b.mode})  equity ${acct.equity:,.2f}  "
                f"cash ${acct.cash:,.2f}  kill switch: {'ON' if Path(cfg.checks.kill_switch_file).exists() else 'off'}")
@@ -353,16 +363,20 @@ def status(config_path):
 
 @cli.command()
 @click.argument("action", type=click.Choice(["status", "off"]))
-@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
-def retire(action, config_path):
+@click.option("--config", "config_paths", multiple=True,
+              help="'status': default every account file. 'off': exactly one account file, required.")
+def retire(action, config_paths):
     """Hard decommission: 'status' shows it, 'off' clears it (a human decision) and
     restarts the loss clock from the current sleeve."""
-    cfg = _cfg(config_path)
-    from trading.live import get_broker_class
+    if action == "off" and len(config_paths) != 1:
+        raise click.UsageError("retire off needs exactly one --config trading/deploy/accounts/<account>.yaml")
+    for path in _account_configs(config_paths):
+        _retire_one(action, _cfg(path))
+
+
+def _retire_one(action: str, cfg: TradingConfig) -> None:
     from trading.live.trader import Trader
-    b = cfg.broker
-    broker = (get_broker_class("sim")(Path(b.sim_state_file), b.sim_starting_cash) if b.name == "sim"
-              else get_broker_class(b.name)(mode=b.mode))
+    broker = _make_broker(cfg)
     t = Trader(cfg, broker, target_fn=lambda: None)
     cap = t.capital(broker.account().equity)
     r = t.retired()
@@ -381,10 +395,11 @@ def retire(action, config_path):
 
 @cli.command()
 @click.argument("state", type=click.Choice(["on", "off"]))
-@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+@click.option("--config", "config_path", default=None,
+              help="Defaults to the first account file (all accounts share trading/state/KILL).")
 def kill(state, config_path):
     """Kill switch: 'on' blocks all new orders (existing positions are kept)."""
-    cfg = _cfg(config_path)
+    cfg = _cfg(config_path or _account_configs(())[0])
     p = Path(cfg.checks.kill_switch_file)
     if state == "on":
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -396,7 +411,8 @@ def kill(state, config_path):
 
 @cli.command()
 @click.option("--amount", type=float, required=True, help="Deposit (+) or withdrawal (-), in dollars.")
-@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+@click.option("--config", "config_path", required=True,
+              help="The account file the flow belongs to, e.g. trading/deploy/accounts/<account>.yaml.")
 def flow(amount, config_path):
     """Record a deposit/withdrawal so it is not mistaken for a gain/loss."""
     cfg = _cfg(config_path)

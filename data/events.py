@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from ._http import USER_AGENT
 from .panel import DEFAULT_CACHE
 
 logger = logging.getLogger(__name__)
@@ -19,7 +20,7 @@ logger = logging.getLogger(__name__)
 _MONTHS = {m: i for i, m in enumerate(
     ["January", "February", "March", "April", "May", "June", "July", "August", "September",
      "October", "November", "December"], start=1)}
-_UA = {"User-Agent": "stock-research-script admin@example.org"}
+_UA = {"User-Agent": USER_AGENT}
 
 
 def _month(name: str) -> int | None:

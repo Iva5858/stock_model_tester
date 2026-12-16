@@ -6,7 +6,6 @@ using only returns observed before the rebalance, applied from the next day.
 """
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 
 

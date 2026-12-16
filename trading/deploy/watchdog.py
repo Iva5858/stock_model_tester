@@ -20,6 +20,8 @@ import datetime as dt
 import json
 from pathlib import Path
 
+from trading.core.storage import atomic_write_text
+
 OPEN, CLOSE = dt.time(9, 30), dt.time(16, 0)
 DEADLINES = {                      # phase -> (state key, deadline as minutes after the open/close)
     "pre_open": ("last_pre_open", OPEN, 5),
@@ -78,8 +80,7 @@ def check(now: dt.datetime, cfgs: list, is_session, briefs_dir: Path = Path("dat
             alerts.append(f"[watchdog] no scheduler run between {max(prev, lo):%H:%M} and {min(now, hi):%H:%M} ET: "
                           "the Mac was asleep or the job stopped. Check that runs were not missed.")
     try:
-        heartbeat.parent.mkdir(parents=True, exist_ok=True)
-        heartbeat.write_text(now.isoformat(timespec="seconds"))
+        atomic_write_text(heartbeat, now.isoformat(timespec="seconds"))
     except Exception:
         pass
 
@@ -99,9 +100,9 @@ def check(now: dt.datetime, cfgs: list, is_session, briefs_dir: Path = Path("dat
                 continue
             if now >= due and st.get(key) != str(today):
                 alerts.append(f"[{cfg.account_name}] {phase.replace('_', '-')} did not run today "
-                              f"(due by {_at(today, anchor, plus):%H:%M} ET)")
+                              f"(due by {due:%H:%M} ET)")
     news_born = [b for b in (inception(c) for c in cfgs if c.strategy.name in NEWS_STRATEGIES) if b]
-    if uses_briefs(cfgs) and news_born:
+    if news_born:
         started = min(news_born)
         for kind, deadline in BRIEF_DEADLINES.items():
             if _at(today, deadline) < started:
@@ -173,7 +174,7 @@ def day_summary(cfg, day: dt.date, journal: list[dict], alerts: list[dict], log_
 
     missing = []
     for ph, done in ran.items():
-        key, anchor, plus = DEADLINES[ph]
+        _, anchor, plus = DEADLINES[ph]
         if not done and now >= _at(day, anchor, plus):
             missing.append(ph)
     attention = bool(missing or rejected or mismatch or aborts or errors or retired)

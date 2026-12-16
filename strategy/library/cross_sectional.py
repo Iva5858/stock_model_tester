@@ -136,10 +136,24 @@ class SectorMomentum(BaseStrategy):
         return StrategySignal(sparse_targets(w, rebalance_mask(c.index, p["freq"]) & (top.sum(axis=1) > 0)))
 
 
-def _held_returns(targets: pd.DataFrame, returns: pd.DataFrame, lag: int) -> pd.Series:
-    """Approximate daily return of a target book (no drift, no costs).
-    Used only to measure a strategy's own past risk; uses past data only."""
-    held = targets.ffill().shift(1 + lag).fillna(0.0)
-    return (held * returns.fillna(0.0)).sum(axis=1)
+@register_strategy("momentum_state")
+class MomentumState(BaseStrategy):
+    description = ("Monthly: hold the registered momentum book (12-1, top decile) when SPY's 24-month "
+                   "return is positive, otherwise the equal_weight book (pre-registered v8, trial 187).")
+    reference = ("Cooper, Gutierrez & Hameed (2004) 'Market States and Momentum', Journal of Finance; "
+                 "Daniel & Moskowitz (2016) 'Momentum Crashes', Journal of Financial Economics")
+    defaults = {"state_window": 504}
+    grid: dict = {}
 
+    def generate(self, panel, inputs=None) -> StrategySignal:
+        spy = panel.close["SPY"]
+        state = spy / spy.shift(self.params["state_window"]) - 1.0
+        up = state > 0                     # NaN (too little history) counts as "not up"
+        mom = Momentum().generate(panel, inputs).targets
+        ew = EqualWeight().generate(panel, inputs).targets
+        targets = pd.DataFrame(np.where(up.to_numpy()[:, None], mom.to_numpy(), ew.to_numpy()),
+                               index=mom.index, columns=mom.columns)
+        mask = rebalance_mask(panel.close.index, "M")
+        return StrategySignal(sparse_targets(targets.fillna(0.0), mask),
+                              diagnostics={"pct_months_momentum": float(up[mask].mean())})
 

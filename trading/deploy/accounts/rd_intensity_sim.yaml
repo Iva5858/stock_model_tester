@@ -1,0 +1,60 @@
+# Local simulated account: rd_intensity (v9 trial 199, long the top decile of R&D / market cap
+# among S&P members with R&D > 0, monthly). The first strategy to pass the pre-registered
+# holdout rules (Sharpe 0.81 vs SPY 0.59, alpha vs equal-weight t = 2.4), but DSR(dev) is only
+# 0.59, so it is forward-tested on paper before any real capital. Trades at the close. No
+# retire rule (a 24%-vol equity book would hit -5%/-10% on noise); judged against SPY like the
+# shadow accounts, with the risk overlay's 25% drawdown breaker. PAPER ONLY.
+account_name: rd_intensity_sim
+broker:
+  name: sim
+  mode: paper
+  sim_state_file: trading/state/rd_intensity_sim/sim_broker.json
+  sim_starting_cash: 50000.0
+strategy:
+  name: rd_intensity
+  params: {}
+  universe: sp500_pit
+capital:
+  fraction: 1.0
+  max_capital: 50000
+risk:
+  stop_loss: 0.15
+  trailing_stop: null
+  stop_cooldown: 21
+  max_position_weight: 0.1
+  exempt_from_position_cap:
+  - SPY
+  - XLB
+  - XLE
+  - XLF
+  - XLI
+  - XLK
+  - XLP
+  - XLU
+  - XLV
+  - XLY
+  - XLC
+  - XLRE
+  max_gross_exposure: 1.0
+  max_net_exposure: 1.0
+  portfolio_drawdown_limit: 0.25
+  breaker_cooldown: 21
+  daily_loss_limit: 0.05
+  catastrophic_stop: 0.3
+orders:
+  whole_shares: true
+  min_order_notional: 25
+  max_order_notional: 55000   # just above the $50k sleeve: a large SPY position needs single orders of $25-50k
+  max_turnover: 2.05
+  min_weight_change: 0.005
+  allow_short: false
+checks:
+  kill_switch_file: trading/state/KILL
+  require_previous_session_data: true
+  pre_close_window_start_min: 60
+  pre_close_cutoff_min: 12
+  post_close_delay_min: 20
+state_dir: trading/state
+schedule:
+  phases: [pre_close, post_close]
+alert_webhook_env: TRADING_ALERT_WEBHOOK

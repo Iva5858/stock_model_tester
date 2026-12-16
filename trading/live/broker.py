@@ -70,10 +70,6 @@ class BaseBroker(ABC):
         ``[{"symbol", "id", "error"}]``. ``tag`` starts with the account name and
         is unique per attempt; client order ids derive from it."""
 
-    def submit_moc(self, orders: list[OrderIntent], tag: str) -> list[dict]:
-        """Market-on-close orders (kept for compatibility)."""
-        return self.submit(orders, tag, tif="cls")
-
     @abstractmethod
     def open_orders(self, prefix: str | None = None) -> list[dict]:
         """Open orders, optionally only those whose client order id starts with ``prefix``."""

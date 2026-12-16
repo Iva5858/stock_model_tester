@@ -75,9 +75,6 @@ def _fetch_fred(series_id: str, start: str, end: str) -> pd.Series | None:
 class FREDLoader(BaseLoader):
     """Fetches macro series from FRED API. Requires FRED_API_KEY env var."""
 
-    # Expose the series config so transforms can reference it
-    SERIES = SERIES
-
     def load(self, start: str, end: str) -> pd.DataFrame:  # type: ignore[override]
         frames: dict[str, pd.Series] = {}
 
@@ -128,7 +125,3 @@ class FREDLoader(BaseLoader):
         # Drop pure NaN columns
         result = result.dropna(how="all", axis=1)
         return result
-
-    # BaseLoader requires _validate_and_clean but FRED data has no OHLCV
-    def _validate_and_clean(self, df, missing="ffill"):  # type: ignore[override]
-        return df

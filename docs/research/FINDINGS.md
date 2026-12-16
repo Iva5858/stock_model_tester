@@ -98,7 +98,7 @@ Thirteen new ideas, with rules fixed in [PREREGISTRATION_v4.md](PREREGISTRATION_
 
 **Verdict: no genuine pass.**
 
-- **Long-only stock books:** all five failed. None had alpha against equal weight better than t = 0.6, and none had a Sharpe above SPY's 0.59. That covers insider buying, earnings drift, fundamentals with ML, quality-value, the dividend month and seasonality.
+- **Long-only stock books:** all six failed. None had alpha against equal weight better than t = 0.6, and none had a Sharpe above SPY's 0.59. That covers insider buying, earnings drift, fundamentals with ML, quality-value, the dividend month and seasonality.
 - **Market-neutral books:** all had negative holdout Sharpe (earnings drift −0.30, seasonality −0.28, dividend month −0.52).
 - **Market timing:**
   - `fomc_drift` had a Sharpe of about 0 on the holdout (0.61 in development). The pre-FOMC drift reported by Lucca & Moench (2015) has largely disappeared since publication, as the literature also finds.
@@ -187,7 +187,129 @@ Rules are in [PREREGISTRATION_v7.md](PREREGISTRATION_v7.md); the report is in [R
 | Alpha vs SPY (t) | 3.8% (1.8) | −4.4% (−1.1); vs equal weight t = −0.4 |
 | Turnover / break-even cost | 30× | 47× / 33 bps |
 
-**FAIL.** The development-period alpha did not survive, and buying sharp drops in volatile names was badly hurt by the 2020 crash. As pre-registered, it is still forward-tested in a simulated account, because its holdout Sharpe is above the 0.30 archive bar. It is the no-news-filter control for `news_movers`, in which the research agent buys only drops without fundamental news and jumps on fundamental news (Chan 2003). `news_movers` cannot be backtested. **Trials: 182 backtested, plus 2 forward-only (`news_regime`, `news_movers`).**
+**FAIL.** The development-period alpha did not survive, and buying sharp drops in volatile names was badly hurt by the 2020 crash. As pre-registered, it is still forward-tested in a simulated account, because its holdout Sharpe is above the 0.30 archive bar. It is the no-news-filter control for `news_movers`, in which the research agent buys only drops without fundamental news and jumps on fundamental news (Chan 2003). `news_movers` cannot be backtested. **Trials: 181 backtested (`vol_reversal` is trial 182), plus 2 forward-only (`news_regime` 181, `news_movers` 183): 183 in all.**
+
+## 11. Suite v8 (pre-registered): eight more published anomalies
+
+Eight rules that use only data already in the pipeline: prices, the v4 `earnings_ear` and `fundamentals` providers, and the NYSE calendar. Rules are in [PREREGISTRATION_v8.md](PREREGISTRATION_v8.md), with implementation readings logged as deviations before the run. The report is in [RESULTS_v8.md](RESULTS_v8.md). Holdout benchmark: SPY Sharpe 0.59, max drawdown −34%.
+
+| Strategy | Category | Dev Sharpe | Holdout Sharpe | Holdout max DD | Key test | Verdict |
+|---|---|---:|---:|---:|---|---|
+| size_lead_lag | long-only | 0.61 | 0.56 | −31% | alpha vs equal weight t = 0.9 | Fail |
+| momentum_state | long-only | 0.47 | 0.48 | −37% | t = 0.6 | Fail |
+| magic_formula | long-only | 0.76 | 0.42 | −41% | t = −0.3 | Fail |
+| friday_drift | long-only | 0.40 | 0.35 | −33% | t = −0.9 | Fail |
+| peer_momentum | long-only | 0.25 | 0.29 | −33% | t = −0.4 | Fail, archived |
+| halloween | SPY timing | 0.39 | 0.298 | −34% | alpha vs SPY −2.9% (t −1.0) | Fail, archived |
+| opex_week | SPY timing | 0.21 | −0.41 | −32% | alpha vs SPY −5.9% (t −2.1) | Fail, archived |
+| max_lottery | market-neutral | −0.14 | −0.50 | −75% | PSR 0.07 | Fail, archived |
+
+**No pass and no near-miss.** No long-only book reached alpha t ≥ 1.5, and no timing rule came within 0.05 of SPY's Sharpe, so none goes to paper trading.
+
+**`size_lead_lag` is the closest.** Its development alpha vs SPY was 10.8% (t 2.5), and its full-period Fama-French-6 alpha is 6.4% (t 2.1). On the holdout it has a 0.56 Sharpe with a smaller drawdown than SPY, but alpha vs equal weight t = 0.9. It trades 84× a year and breaks even at 23 bps, so the edge, if real, is thin after realistic costs.
+
+**`magic_formula` repeats the fundamentals decay.** Its development Sharpe of 0.76 effectively covers only 2010–2017, because XBRL coverage starts in 2009. It fell to 0.42 out of sample with no alpha, like `quality_value`, `payout_yield` and `sue_drift`.
+
+**The two calendar rules failed outright.** `opex_week` had a negative holdout CAGR (−1.2%) although it sat in T-bills three-quarters of the time (alpha vs SPY t −2.1). `halloween` missed the archive bar by 0.002 and earned about half of SPY's return (CAGR 6.3% vs 12.9%) with the same drawdown. **`friday_drift` did worse than its own non-Friday control** (holdout 0.35 vs 0.46), so the inattention effect did not appear in large caps. `max_lottery` (100% long low-MAX, 100% short high-MAX) lost money in both periods, with a −75% holdout drawdown.
+
+**Running total:** 189 backtested trials across v3–v8 (v8 is trials 184–191), plus 2 forward-only (`news_regime`, `news_movers`): 191 in all. The luck bar for the best development Sharpe is now **1.09**. No development Sharpe in v8 came near it (best 0.76), and every v8 dev DSR is below 0.2. Still no strategy has out-of-sample evidence of beating SPY after costs.
+
+## 12. Suite v9 (pre-registered): alternative data with frictions
+
+Sixteen rules built on data that is costly to collect or clean, scraped from free public sources:
+- SEC EDGAR filing metadata (2.3M filings, with a new point-in-time ticker-to-CIK map);
+- FINRA's daily short-sale volume files (4,368 days since 2009);
+- deeper 10-K XBRL accounting;
+- FRED jobless claims and the yield curve, and the CFTC Commitments of Traders;
+- a lunar calendar, market breadth, and long-horizon price anomalies.
+
+Rules are in [PREREGISTRATION_v9.md](PREREGISTRATION_v9.md), written before any code, with implementation readings logged as deviations before the single run. The report is in [RESULTS_v9.md](RESULTS_v9.md). Holdout benchmark: SPY Sharpe 0.59, max drawdown −34%.
+
+| Strategy | Category | Dev Sharpe | Holdout Sharpe | Holdout max DD | Key test | Verdict |
+|---|---|---:|---:|---:|---|---|
+| rd_intensity | long-only | 1.21 | 0.81 | −35% | alpha vs equal weight t = 2.4 | **Pass (fragile)** |
+| cash_profitability | long-only | 1.03 | 0.59 | −31% | t = 1.1 | Fail |
+| split_drift | long-only | 0.28 | 0.54 | −36% | t = 0.8 | Fail |
+| long_term_reversal | long-only | 0.46 | 0.30 | −56% | t = −1.0 | Fail |
+| piotroski | long-only | 0.32 | 0.14 | −48% | t = −2.2 | Fail, archived |
+| yield_curve_timing | SPY timing | 0.37 | 0.57 | −24% | Sharpe 0.02 below SPY | **Near-miss** |
+| breadth_timing | SPY timing | 0.41 | 0.57 | −21% | Sharpe 0.02 below SPY | **Near-miss** |
+| cot_timing | SPY timing | 0.30 | 0.53 | −24% | Sharpe 0.06 below SPY | Fail |
+| claims_timing | SPY timing | 0.45 | 0.42 | −34% | alpha vs SPY t = −2.1 | Fail |
+| lunar | SPY timing | 0.31 | 0.33 | −20% | about SPY's Sharpe at half exposure | Fail |
+| restatement_short | market-neutral | −0.48 | 0.26 | −2% | PSR 0.79 | Fail, archived |
+| late_filer_short | market-neutral | −0.09 | 0.06 | −7% | PSR 0.57 | Fail, archived |
+| earnings_delay | market-neutral | −0.31 | −0.12 | −18% | PSR 0.36 | Fail, archived |
+| filing_size_change | market-neutral | −0.13 | −0.60 | −6% | PSR 0.04 | Fail, archived |
+| short_volume | market-neutral | −0.79 | −1.26 | −19% | alpha −4.4% (t −3.8) | Fail, archived |
+| bab | market-neutral | 0.19 | −0.22 | −54% | PSR 0.26 | Fail, archived |
+
+**The first pre-registered pass, and why it is fragile.** `rd_intensity` (long the top decile of R&D / market cap) met both long-only conditions: alpha vs equal weight t = 2.4 and Sharpe 0.81 vs 0.59, with a full-period FF6 alpha of 9.2%/yr (t = 3.4) and costs that barely matter (2.7× turnover). Three things keep it from counting as established evidence:
+1. **2026 decides the total.** It beat SPY in 7 of 9 holdout years (and 7 of 8 development years), but lost 11 and 25 points in 2023–24, so on 2018–2025 alone it roughly tied SPY. 2026 (+76% vs SPY +2%) then made the difference, including Moderna's 177% jump on 2026-08-19 after its Phase 3 melanoma-vaccine result with Merck. That move is real (checked against news coverage), not a data error.
+2. **It is concentrated.** About 18 equal-weighted names, mostly pharma, biotech and semiconductors, so a few large wins can decide the result.
+3. **Multiple testing.** Its development Sharpe of 1.21 is above the luck bar (1.13), but its development Deflated Sharpe is 0.59, below the 0.95 bar, and the XBRL data limits the development period to 2010–2017.
+
+It goes to simulated paper trading (`rd_intensity_sim`), not to money. The economic story is the strongest in the suite: accounting expenses R&D, so R&D-heavy firms look expensive on earnings, and the literature finds that the market under-values that investment (Chan, Lakonishok & Sougiannis 2001).
+
+**The timing rules again cut drawdowns, not Sharpe.** The new year-by-year table in the report shows `yield_curve_timing` beat SPY in 0 of 9 holdout years and `breadth_timing` in 1, so their Sharpe parity comes only from lower volatility. `yield_curve_timing` and `breadth_timing` both reached 0.57 against SPY's 0.59, with drawdowns of −24% and −21% vs −34%, so they are pre-registered near-misses and join the shadow accounts. This is the same pattern as `credit_timing`, `corr_timing` and `trend_vol_panic`. The yield-curve rule rests on only four episodes. `claims_timing` de-risked after the 2020 crash and missed the rebound. The moon did nothing.
+
+**Every market-neutral book failed.** The FINRA abnormal short-volume book (`short_volume`) has no signal before costs: its holdout Sharpe at 0 bps is −0.27, and +0.05 over the full period. Weekly decile rebalancing turned it over 70× a year, about 4%/yr in costs, which explains the −1.26. Its loss is not a reversed signal, so the reversed rule is not worth a trial. The EDGAR event books had too few events in large caps (0–3 restatements a year after 2008). The 10-K size proxy for "lazy prices" was noise, because sizes include exhibits and the 2009–11 XBRL roll-out. `bab` lost as low-beta stocks lagged in the 2018+ bull market.
+
+**Running total:** 205 backtested trials across v3–v9 (v9 is trials 192–207), plus 2 forward-only (`news_regime`, `news_movers`): 207 in all. The luck bar for the best development Sharpe is now **1.13**. One pre-registered pass (`rd_intensity`), labelled fragile for the reasons above.
+
+## 13. A stricter pass standard, and a retest of everything before it
+
+From suite v11, a strategy passes on the nine-check robustness scorecard, not on one holdout number ([PASS_STANDARD.md](PASS_STANDARD.md), pre-registered before the numbers below were computed). **WINNER** needs the pre-registered rule plus every check against a known way a backtest misleads us: development, rolling consistency, best year, last 3 years, COVID crash and costs. Factor alpha or deflated Sharpe may fail, but not both. **PROMISING** needs the rule, costs and 7 of 9.
+
+**Retest.**
+- The 19 v3 strategies had run on a survivorship-biased universe, so they were re-run once on `sp500_pit` ([RESULTS_retest_v3.md](RESULTS_retest_v3.md)). Every one still fails its rule. Only `sector_momentum` beats SPY's Sharpe (0.66 vs 0.59), with alpha t = 1.5.
+- Rescoring all 68 strategies from the v3 retest and v4–v9 ([SCORECARD.md](SCORECARD.md)): **no WINNER; two PROMISING** (`rd_intensity`, which fails the best-year and luck checks; `trend_vol_panic`, which fails factors and luck; v4, holdout-informed).
+- **Nothing the old rule rejected is rescued.** The new standard is stricter, never looser. One earlier formal pass drops out: `credit_timing` scores 6/9, because without the COVID crash it no longer beats SPY. Both tiers require the old rule, so the check that matters is the other eight. The best strategy that failed the old rule, `panic_buyer`, passes 5 of the other 8 (most fail 6 or more), short of the 7 that PROMISING needs. The single-number rule did not wrongly reject anything good.
+
+**Does the scorecard pick better than one number?** Pre-registered test:
+- Choose strategies using **development data only**: (a) dev Sharpe ≥ SPY's (the old way), or (b) at least 5 of 6 dev-only checks (dev Sharpe, rolling consistency, best year, last 3 dev years, ex-2008 crash, deflated Sharpe).
+- Then score each chosen strategy on the 2018+ holdout.
+
+| Rule | Chosen | Beat SPY in holdout | Mean holdout Sharpe vs SPY |
+|---|---:|---:|---:|
+| Dev Sharpe ≥ SPY's | 36 | 17% | −0.14 |
+| Dev scorecard ≥ 5/6 | 7 | 29% | −0.15 |
+| Rejected by the dev scorecard | 61 | 8% | −0.36 |
+
+The rank correlation with the holdout result is 0.61 for the dev score, against 0.53 for dev Sharpe alone. So, as pre-registered, the scorecard picks better on both measures. Its picks still did not beat SPY on average; its two "hits" (`credit_timing`, `cash_profitability`) only tied it. The scorecard is good at rejecting losers, not at finding winners: 8% of the strategies it rejected beat SPY, against 29% of those it chose. With 68 strategies this is evidence, not proof. It supports making the standard stricter, and it supports the plan of judging any survivor on forward paper trading.
+
+## 14. Suite v10 (pre-registered): ten more rules, no pass
+
+Trials 208–217, pre-registered in [PREREGISTRATION_v10.md](PREREGISTRATION_v10.md), with implementation readings logged as deviations before the single run. The report is in [RESULTS_v10.md](RESULTS_v10.md). v10 is judged by the v4 rule; the v11 scorecard tiers are shown alongside as description. Holdout benchmark: SPY Sharpe 0.59, max drawdown −34%.
+
+| Strategy | Category | Dev Sharpe | Holdout Sharpe | Holdout max DD | Key test | Scorecard | Verdict |
+|---|---|---:|---:|---:|---|---:|---|
+| rd_broad | long-only | 1.11 | 0.71 | −33% | alpha vs equal weight t = 1.98 | 6/9 | **Near-miss** |
+| low_accruals | long-only | 0.88 | 0.63 | −44% | t = 1.5 | 2/9 | **Near-miss** |
+| asset_growth | long-only | 1.05 | 0.42 | −43% | t = −0.4 | 2/9 | Fail |
+| wiki_attention | long-only | 1.05 (2016–17) | 0.40 | −39% | t = −0.7 | 1/9 | Fail |
+| gross_profitability | long-only | 0.97 | 0.38 | −39% | t = −0.5 | 2/9 | Fail |
+| earnings_premium | long-only | 0.28 | 0.12 | −47% | t = −2.1 | 0/9 | Fail, archived |
+| oil_timing | SPY timing | 0.28 | 0.55 | −34% | Sharpe 0.04 below SPY | 3/9 | **Near-miss** |
+| fomc_cycle | SPY timing | 0.64 | 0.14 | −24% | Sharpe 0.45 below SPY | 2/9 | Fail, archived |
+| comment_letter_short | market-neutral | −0.85 | −0.09 | −25% | PSR 0.39 | 0/9 | Fail, archived |
+| cfo_departure | market-neutral | −0.61 | −0.17 | −24% | PSR 0.31 | 0/9 | Fail, archived |
+
+**The R&D effect survives a broader book, barely.** `rd_broad` holds the top quintile (about 40 names) instead of the top decile. It kept most of `rd_intensity`'s edge (holdout 0.71, FF6 alpha 5.6%/yr, t = 2.8), beat SPY in 7 of 9 holdout years and missed the alpha bar by 0.02. It shares `rd_intensity`'s 2023–24 losses and its 2026 win, and it was chosen after that pass with the holdout disclosed, so it is a robustness check, not independent evidence.
+
+**Accounting anomalies decayed again.** Gross profitability, asset growth and accruals all had development Sharpes near 1 (2010–17) and lost most of it after 2018. This is the same pattern as `cash_profitability`, `payout_yield` and `sue_drift`. `low_accruals` held on best, and is a near-miss.
+
+**The calendar and attention effects did not hold.**
+- The FOMC-cycle rule (Cieslak, Morse & Vissing-Jorgensen 2019) beat SPY in 1 of 9 holdout years.
+- The pre-earnings premium lost to equal weight (t = −2.1).
+- Wikipedia attention was close to SPY until 2022, then fell behind (last 3 years Sharpe 0.13). It turned over 18× a year.
+- `oil_timing` is a near-miss only by the 0.05 Sharpe band. Unlike the other timing near-misses, it did not even cut the drawdown.
+
+**The EDGAR text events had no drift.** The CFO-departure classifier read 8-K text (about 63% precision on a spot check), and the comment-letter book shorted after SEC review letters became public. Both lost money, as the v9 filing-event books did.
+
+**Running total:** 215 backtested trials across v3–v10, plus 2 forward-only: 217 in all. The luck bar for the best development Sharpe is now **1.18**. Still one fragile pre-registered pass (`rd_intensity`). Near-misses on paper: nine.
+
+With v10 added to the cross-suite scorecard (78 strategies), the development-only selection test from §13 still favours the scorecard: 30% of its picks beat SPY in the holdout against 18% for development Sharpe alone, with a rank correlation of 0.57 against 0.51. Still no WINNER, and the two PROMISING strategies are unchanged.
 
 ## References
 

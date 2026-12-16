@@ -3,6 +3,7 @@
 - ``fomc_days``: scheduled FOMC announcement dates (known in advance).
 - ``vix_term``: daily VIX and VIX3M closes aligned to the panel's dates.
 - ``dividend_events``: ex-dividend dates per stock (date x ticker bool).
+- ``dividend_amounts``: cash dividend per share on each ex-date (date x ticker).
 """
 from __future__ import annotations
 

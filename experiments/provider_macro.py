@@ -1,6 +1,6 @@
 """Signal providers for macro-timing strategies (suite v6).
 
-- ``credit_spread``: Moody's Baa corporate yield minus 10-year Treasury (credit spread) (FRED ``BAA10Y``) on the
+- ``credit_spread``: Moody's Baa corporate yield minus the 10-year Treasury yield (FRED ``BAA10Y``) on the
   panel's sessions, with the pre-registered one-session publication lag.
 """
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Signal provider for the news-regime strategy.
+"""Signal provider for the news strategies (``news_regime``, ``news_movers``).
 
 - ``news_brief``: every research brief saved in ``data/research/briefs/``
   (written live by the research agent), as a frame indexed by the time each

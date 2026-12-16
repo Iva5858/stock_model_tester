@@ -141,7 +141,7 @@ def run_backtest(targets: pd.DataFrame, returns: pd.DataFrame, rf_daily: pd.Seri
             raise ValueError("risk overlay needs closing prices")
         P = prices.reindex(index=idx, columns=returns.columns).to_numpy(dtype=float)
         cols = returns.columns
-    pending: dict[int, dict] = {}   # bar -> {"exit": set, "liquidate": bool}
+    pending: dict[int, dict] = {}   # bar -> {"exit": set, "liquidate": bool, "resync": bool}
     equity = 1.0
 
     if session == "co":

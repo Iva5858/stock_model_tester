@@ -165,13 +165,20 @@ class LightGBMModel(BaseModel):
 
     def __init__(self, n_estimators: int = 200, max_depth: int = -1,
                  learning_rate: float = 0.05, num_leaves: int = 31,
-                 subsample: float = 0.8, random_state: int = 42, **kwargs):
+                 subsample: float = 1.0, subsample_freq: int | None = None,
+                 random_state: int = 42, **kwargs):
+        # LightGBM ignores ``subsample`` unless ``subsample_freq`` > 0, so a
+        # subsample below 1 turns bagging on every iteration unless told otherwise.
+        # (The default used to be 0.8 with bagging off; 1.0 gives the same model.)
+        if subsample_freq is None:
+            subsample_freq = 1 if float(subsample) < 1.0 else 0
         self.params = dict(
             n_estimators=int(n_estimators),
             max_depth=int(max_depth),
             learning_rate=float(learning_rate),
             num_leaves=int(num_leaves),
             subsample=float(subsample),
+            subsample_freq=int(subsample_freq),
             random_state=int(random_state),
             verbose=-1,
         )

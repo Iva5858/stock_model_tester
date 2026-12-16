@@ -1,0 +1,31 @@
+# Suite v8: pre-registered in docs/research/PREREGISTRATION_v8.md (2026-12-16).
+# Do not change rules here without logging a deviation there.
+start: "2000-01-01"
+end: null
+dev_end: "2017-12-31"
+holdout_start: "2018-01-01"
+execution_lag: 1
+cost_bps: {sp500: 5.0, sp500_pit: 5.0, sector_etfs: 2.0, spy: 2.0}
+borrow_bps: 50.0
+financing_spread_bps: 100.0
+cost_grid: [0, 2, 5, 10, 20, 40]
+benchmark: buy_hold
+sensitivity: false
+blend: null
+prior_suites: [suite_v3_main, suite_v4_main, suite_v5_main, suite_v6_main, suite_v7_main]
+configs:
+  # references (not counted as trials)
+  - {strategy: buy_hold, reference: true}
+  - {strategy: equal_weight, reference: true}
+  - {strategy: momentum, reference: true}
+  # pre-registered diagnostic (not a trial): the friday_drift rule on non-Friday events
+  - {strategy: friday_drift, params: {friday: false}, reference: true}
+  # pre-registered v8 hypotheses (trials 184-191)
+  - {strategy: peer_momentum, category: long_only}
+  - {strategy: size_lead_lag, category: long_only}
+  - {strategy: friday_drift, category: long_only}
+  - {strategy: momentum_state, category: long_only}
+  - {strategy: magic_formula, category: long_only}
+  - {strategy: max_lottery, category: market_neutral}
+  - {strategy: opex_week, category: timing}
+  - {strategy: halloween, category: timing}

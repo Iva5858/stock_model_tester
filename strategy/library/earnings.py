@@ -130,5 +130,3 @@ class EarningsDrift(_EarningsDriftBase):
     description = ("Long stocks whose 3-day earnings-announcement excess return (8-K item 2.02) is above "
                    "the trailing-252-session 80th percentile; hold 60 sessions, equal weight.")
     long_short = False
-
-

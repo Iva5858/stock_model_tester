@@ -9,13 +9,16 @@ venv/
 .pytest_cache/
 .DS_Store
 catboost_info/
-graphify-out/
 .claude/*
 !.claude/skills/
 TESTING_ADVANCED.md
 strategy_recommendation.yaml
 data/cache/prices/
 data/cache/sec/
+data/cache/finra/
+data/cache/wiki/
+data/cache/cftc/
+data/cache/macro/
 
 # trading pipeline: runtime state and secrets
 trading/state/

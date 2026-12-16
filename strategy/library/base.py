@@ -23,6 +23,8 @@ import pandas as pd
 
 _STRATEGY_REGISTRY: dict[str, type["BaseStrategy"]] = {}
 
+HEDGE = "SPY"   # the index ETF strategies hedge with or park spare weight in
+
 
 def register_strategy(name: str):
     def decorator(cls):
@@ -192,3 +194,45 @@ def rolling_beta(asset_returns: pd.DataFrame, market: pd.Series, window: int = 2
 def inverse_vol(returns: pd.DataFrame, window: int = 63) -> pd.DataFrame:
     vol = returns.rolling(window, min_periods=window // 2).std()
     return 1.0 / vol.where(vol > 0)
+
+
+def without(ok: pd.DataFrame, ticker: str = HEDGE) -> pd.DataFrame:
+    """A copy of an eligibility mask with ``ticker`` (default SPY) excluded."""
+    if ticker in ok.columns:
+        ok = ok.copy()
+        ok[ticker] = False
+    return ok
+
+
+def hold_monthly(df: pd.DataFrame, index: pd.DatetimeIndex) -> pd.DataFrame:
+    """Hold a frame's value fixed within each month (changes only at month starts)."""
+    return df.where(rebalance_mask(index, "M"), axis=0).ffill()
+
+
+# ── Research-brief helpers (strategies that require "news_brief") ───────────
+
+def empty_briefs() -> pd.DataFrame:
+    return pd.DataFrame(columns=["brief"], index=pd.DatetimeIndex([]))
+
+
+def brief_frame(inputs: dict | None) -> pd.DataFrame:
+    """The ``news_brief`` input sorted by time, or an empty frame."""
+    f = (inputs or {}).get("news_brief")
+    if f is None or len(f) == 0:
+        return empty_briefs()
+    return f.sort_index()
+
+
+def brief_row(index: pd.DatetimeIndex, t: pd.Timestamp) -> pd.Timestamp | None:
+    """Target row for a brief written at ``t``: the last session strictly before
+    t's date (with the engine's one-session lag it trades at the close of t's
+    day). None when t is before the panel starts."""
+    pos = index.searchsorted(pd.Timestamp(t.date()), side="left") - 1
+    return index[pos] if pos >= 0 else None
+
+
+def write_row(targets: pd.DataFrame, row: pd.Timestamp, w: pd.Series) -> None:
+    """Set a whole target row: ``w`` where given, 0 elsewhere."""
+    targets.loc[row] = 0.0
+    if len(w):
+        targets.loc[row, w.index] = w.values

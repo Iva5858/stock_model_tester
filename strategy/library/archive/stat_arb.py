@@ -1,6 +1,4 @@
-"""Archived: PCA statistical arbitrage.
-
-PCA statistical arbitrage (Avellaneda & Lee 2010).
+"""Archived: PCA statistical arbitrage (Avellaneda & Lee 2010).
 
 1. Each month, take the correlation matrix of the last ``pca_window`` daily
    returns of eligible stocks and keep its top ``n_factors`` eigenvectors.
@@ -16,7 +14,7 @@ PCA statistical arbitrage (Avellaneda & Lee 2010).
 4. Each position has a fixed size; the leftover net exposure is hedged with
    SPY so the book stays near market-neutral.
 
-Archived strategies from ``strategy/library/stat_arb.py``.
+Archived from the former ``strategy/library/stat_arb.py`` (now removed).
 
 Their 2018+ holdout Sharpe was below 0.30 in every tested configuration
 (rule in docs/research/FINDINGS.md section 8). Kept registered so suites

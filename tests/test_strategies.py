@@ -61,6 +61,9 @@ SMALL = {"pca_stat_arb": {"n_factors": 3, "pca_window": 120, "resid_window": 40}
          "seasonality": {"min_years": 1}, "seasonality_ls": {"min_years": 1},
          "corr_timing": {"min_history": 120},
          "vrp_timing": {"min_history": 120},
+         "momentum_state": {"state_window": 120},
+         "long_term_reversal": {"lookback": 300, "skip": 60},
+         "bab": {"corr_window": 250, "corr_min": 200, "vol_window": 120, "vol_min": 110},
          "combo": {"component_params": {"corr_timing": {"min_history": 120}}}}
 
 
@@ -74,7 +77,9 @@ def test_strategy_runs_and_is_bounded(name, panel):
     assert t.shape == panel.close.shape
     rows = t.dropna(how="all")
     assert len(rows) > 0, "strategy never trades"
-    assert (rows.abs().sum(axis=1) <= 2.0 + 1e-9).all(), "gross exposure above 200%"
+    # 200% unless the strategy declares a pre-registered higher bound (bab: beta-neutral legs)
+    bound = getattr(type(strat), "max_gross", 2.0)
+    assert (rows.abs().sum(axis=1) <= bound + 1e-9).all(), f"gross exposure above {bound:.0%}"
     # never holds a stock before it joined the universe (except hedges in SPY)
     early = rows.loc[: panel.close.index[300], "S05"].fillna(0)
     assert (early.abs() < 1e-12).all()

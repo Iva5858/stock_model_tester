@@ -7,13 +7,8 @@ monthly, equal-weight top-decile books among eligible names.
 """
 from __future__ import annotations
 
-from .base import BaseStrategy, StrategySignal, eligible, rebalance_mask, register_strategy
+from .base import BaseStrategy, StrategySignal, eligible, hold_monthly, register_strategy
 from .cross_sectional import _book
-
-
-def _monthly(df, index):
-    """Hold a frame's value fixed within each month (changes only at month starts)."""
-    return df.where(rebalance_mask(index, "M"), axis=0).ffill()
 
 
 @register_strategy("sue_drift")
@@ -35,7 +30,7 @@ class SUEDrift(BaseStrategy):
     def example_inputs(cls, panel) -> dict:
         c = panel.close
         surprise = (c / c.shift(63) - 1) / c.pct_change(fill_method=None).rolling(252, min_periods=126).std()
-        return {"sue": _monthly(surprise, c.index)}
+        return {"sue": hold_monthly(surprise, c.index)}
 
     def generate(self, panel, inputs=None) -> StrategySignal:
         if not inputs or "sue" not in inputs:
@@ -61,7 +56,7 @@ class PayoutYield(BaseStrategy):
     @classmethod
     def example_inputs(cls, panel) -> dict:
         c = panel.close
-        return {"net_payout": _monthly(c.shift(126) / c - 1, c.index)}
+        return {"net_payout": hold_monthly(c.shift(126) / c - 1, c.index)}
 
     def generate(self, panel, inputs=None) -> StrategySignal:
         if not inputs or "net_payout" not in inputs:

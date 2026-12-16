@@ -2,7 +2,8 @@
 
 * ``volume_shock``: high-volume return premium (Gervais, Kaniel & Mingelgrin 2001)
 * ``frog_in_pan``: continuous-information momentum (Da, Gurun & Warachka 2014)
-* ``overnight_momentum(_ls)``: overnight-return persistence (Lou, Polk & Skouras 2019)
+* ``overnight_momentum``: overnight-return persistence (Lou, Polk & Skouras 2019);
+  the long-short ``overnight_momentum_ls`` is archived
 
 All scores at date t use data up to the close of t (opens up to t's open).
 """
@@ -11,15 +12,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .base import (BaseStrategy, StrategySignal, eligible, quantile_weights, rebalance_mask,
+from .base import (BaseStrategy, StrategySignal, eligible, quantile_weights, rebalance_mask, without,
                    register_strategy, sparse_targets)
-
-
-def _no_spy(ok: pd.DataFrame) -> pd.DataFrame:
-    if "SPY" in ok.columns:
-        ok = ok.copy()
-        ok["SPY"] = False
-    return ok
 
 
 @register_strategy("volume_shock")
@@ -37,7 +31,7 @@ class VolumeShock(BaseStrategy):
         recent = vol.rolling(p["recent"], min_periods=p["recent"]).mean()
         base = vol.shift(p["recent"]).rolling(p["base"], min_periods=int(p["base"] * 0.8)).median()
         score = np.log(recent / base)
-        valid = _no_spy(eligible(panel)) & score.notna() & np.isfinite(score)
+        valid = without(eligible(panel)) & score.notna() & np.isfinite(score)
         w = quantile_weights(score, valid, p["quantile"])
         mask = rebalance_mask(panel.close.index, "W")
         return StrategySignal(sparse_targets(w, mask),
@@ -63,7 +57,7 @@ class FrogInPan(BaseStrategy):
         pos = (r > 0).astype(float).where(r.notna()).rolling(win, min_periods=int(win * 0.9)).sum().shift(p["skip"])
         neg = (r < 0).astype(float).where(r.notna()).rolling(win, min_periods=int(win * 0.9)).sum().shift(p["skip"])
         info_d = np.sign(pret) * (neg - pos) / obs
-        valid = _no_spy(eligible(panel)) & pret.notna() & info_d.notna()
+        valid = without(eligible(panel)) & pret.notna() & info_d.notna()
         winners = pret.where(valid).rank(axis=1, pct=True) > 1.0 - p["top"]
         id_w = info_d.where(winners)
         smooth = id_w.le(id_w.median(axis=1), axis=0) & winners
@@ -87,7 +81,7 @@ class _OvernightMomentum(BaseStrategy):
         co = co.where(np.isfinite(co))
         win = p["lookback"] - p["skip"]
         score = co.rolling(win, min_periods=int(win * 0.9)).sum().shift(p["skip"])
-        valid = _no_spy(eligible(panel)) & score.notna()
+        valid = without(eligible(panel)) & score.notna()
         w = quantile_weights(score, valid, p["quantile"], long_short=self.long_short)
         mask = rebalance_mask(panel.close.index, "M")
         return StrategySignal(sparse_targets(w, mask),
@@ -97,5 +91,3 @@ class _OvernightMomentum(BaseStrategy):
 @register_strategy("overnight_momentum")
 class OvernightMomentum(_OvernightMomentum):
     description = "Monthly: long the top decile of cumulative overnight returns (t-252..t-21)."
-
-

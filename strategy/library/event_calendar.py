@@ -1,7 +1,7 @@
 """Calendar and event strategies (suite v4, pre-registered rules).
 
-These strategies plan trades ahead of known dates (FOMC meetings, month
-boundaries). Planning against an exchange-holiday calendar is not
+These strategies plan trades ahead of known dates (calendar months,
+ex-dividend dates; the archived ``fomc_drift`` used FOMC meetings). Planning against an exchange-holiday calendar is not
 look-ahead: the calendar is public in advance. The signals themselves only
 use data through the close of the decision date.
 """
@@ -12,7 +12,7 @@ import pandas as pd
 from pandas.tseries.offsets import CustomBusinessDay
 
 from .base import (BaseStrategy, StrategySignal, eligible, quantile_weights, register_strategy)
-from .market_timing import NYSECalendar, _single_asset_frame
+from .market_timing import NYSECalendar
 
 
 def _calendar(index: pd.DatetimeIndex) -> pd.DatetimeIndex:
@@ -129,5 +129,3 @@ class DividendMonth(BaseStrategy):
                     row[shorts] = -0.5 / int(shorts.sum())
             targets.loc[t] = row
         return StrategySignal(targets)
-
-

@@ -2,11 +2,12 @@
 
 A brief is a structured JSON record of what an LLM research agent read
 before the open (``morning``) or in the afternoon (``midday``): market
-risk tone, sector and single-stock views, events, and a running watchlist
-of themes across horizons (daily / weekly / monthly / yearly).
+risk tone, sector and single-stock views, events, a classification of
+yesterday's big movers, and a running watchlist of themes across horizons
+(daily / weekly / monthly / yearly).
 
 The agent only *reports*; every trading decision is a fixed rule in
-``strategy/library/news_regime.py``. Briefs live as one file per run in
+``strategy/library/news_regime.py`` or ``strategy/library/short_term.py``. Briefs live as one file per run in
 ``data/research/briefs/`` and are the forward, out-of-sample record:
 an LLM cannot be honestly backtested (it already knows what happened
 after its training data), so only briefs written in real time count.

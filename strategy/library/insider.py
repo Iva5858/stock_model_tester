@@ -6,12 +6,10 @@ point-in-time) is built by the ``insider_buys`` provider in
 """
 from __future__ import annotations
 
-import pandas as pd
-
-from .base import BaseStrategy, StrategySignal, eligible, rebalance_mask, register_strategy, sparse_targets
+from .base import (HEDGE, BaseStrategy, StrategySignal, eligible, rebalance_mask, register_strategy,
+                   sparse_targets, without)
 
 MAX_WEIGHT = 0.10
-HEDGE = "SPY"
 
 
 @register_strategy("insider_cluster")
@@ -36,9 +34,7 @@ class InsiderCluster(BaseStrategy):
         if not inputs or "insider_buys" not in inputs:
             raise ValueError("insider_cluster needs inputs['insider_buys'] from experiments.provider_insider")
         sig = inputs["insider_buys"].reindex(index=panel.close.index, columns=panel.close.columns)
-        ok = eligible(panel)
-        if HEDGE in ok.columns:
-            ok[HEDGE] = False
+        ok = without(eligible(panel))
         picks = (sig >= 1) & ok
         n = picks.sum(axis=1)
         per_name = (1.0 / n.where(n > 0)).clip(upper=MAX_WEIGHT).fillna(0.0)

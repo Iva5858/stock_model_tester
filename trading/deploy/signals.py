@@ -18,6 +18,7 @@ from data import get_universe
 from experiments.providers import get_signal_provider
 from strategy.library import get_strategy
 from trading.core.config import TradingConfig
+from trading.core.storage import atomic_write_text
 from trading.live.trader import TargetSnapshot
 
 log = logging.getLogger("trading")
@@ -26,7 +27,7 @@ _PROVIDED: dict = {}
 _REFRESHED: dict = {}
 _NEVER_CACHE = {"news_brief"}      # files that change during the day (morning and afternoon briefs)
 # slow downloads of slow-moving data: refreshed at most weekly, tracked on disk across runs
-_REFRESH_DAYS = {"fundamentals": 7, "ml_scores_fund": 7, "sue": 7, "net_payout": 7, "insider_buys": 1}
+_REFRESH_DAYS = {"fundamentals": 7, "ml_scores_fund": 7, "sue": 7, "net_payout": 7, "insider_buys": 1, "accounting": 7}
 _STAMPS = Path("trading/state/provider_refresh.json")
 
 
@@ -48,8 +49,7 @@ def _stamp_refresh(req: str, today: dt.date) -> None:
     except Exception:
         d = {}
     d[req] = str(today)
-    _STAMPS.parent.mkdir(parents=True, exist_ok=True)
-    _STAMPS.write_text(json.dumps(d, indent=1, sort_keys=True))
+    atomic_write_text(_STAMPS, json.dumps(d, indent=1, sort_keys=True))
 
 
 def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, start: str = "2000-01-01"):
@@ -78,10 +78,7 @@ def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, sta
             fresh = refresh and not _REFRESHED.get(f"{req}:{today}", False) and _due_refresh(req, today)
             pkey = (req, universe, str(today))
             if pkey not in _PROVIDED or req in _NEVER_CACHE:
-                try:
-                    _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1, refresh=fresh)
-                except TypeError:            # provider without a refresh option
-                    _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1)
+                _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1, refresh=fresh)
                 _REFRESHED[f"{req}:{today}"] = True
                 if fresh:
                     _stamp_refresh(req, today)
@@ -121,36 +118,30 @@ def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, sta
     return target_fn
 
 
-def make_closes_fn(symbols_fn, today: dt.date):
-    """Today's official closes for the symbols we hold (after the close)."""
-    def closes_fn() -> pd.Series:
+def _make_price_fn(symbols_fn, today: dt.date, field: str, label: str):
+    """Today's official ``field`` prices for the symbols we hold."""
+    def price_fn() -> pd.Series:
         import yfinance as yf
         syms = sorted(set(symbols_fn()) | {"SPY"})      # SPY: never an empty request
         raw = yf.download(syms, start=str(today), end=str(today + dt.timedelta(days=1)),
-                          auto_adjust=False, progress=False)["Close"]
+                          auto_adjust=False, progress=False)[field]
         if isinstance(raw, pd.Series):
             raw = raw.to_frame(syms[0])
         raw.index = pd.DatetimeIndex(raw.index).tz_localize(None)
         if raw.empty or raw.index[-1].date() != today:
-            raise RuntimeError(f"no closing prices for {today} yet")
+            raise RuntimeError(f"no {label} prices for {today} yet")
         return raw.iloc[-1].dropna()
-    return closes_fn
+    return price_fn
+
+
+def make_closes_fn(symbols_fn, today: dt.date):
+    """Today's official closes for the symbols we hold (after the close)."""
+    return _make_price_fn(symbols_fn, today, "Close", "closing")
 
 
 def make_opens_fn(symbols_fn, today: dt.date):
     """Today's official opening prices (for simulated market-on-open fills)."""
-    def opens_fn() -> pd.Series:
-        import yfinance as yf
-        syms = sorted(set(symbols_fn()) | {"SPY"})
-        raw = yf.download(syms, start=str(today), end=str(today + dt.timedelta(days=1)),
-                          auto_adjust=False, progress=False)["Open"]
-        if isinstance(raw, pd.Series):
-            raw = raw.to_frame(syms[0])
-        raw.index = pd.DatetimeIndex(raw.index).tz_localize(None)
-        if raw.empty or raw.index[-1].date() != today:
-            raise RuntimeError(f"no opening prices for {today} yet")
-        return raw.iloc[-1].dropna()
-    return opens_fn
+    return _make_price_fn(symbols_fn, today, "Open", "opening")
 
 
 def splits_today(symbols, today: dt.date) -> dict[str, float]:

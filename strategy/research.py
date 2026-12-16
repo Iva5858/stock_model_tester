@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 
 from evaluation.alpha_store import AlphaResultsStore
-from evaluation.performance import (deflated_sharpe_ratio, expected_max_sharpe, factor_regression,
+from evaluation.performance import (FF6_FACTORS, deflated_sharpe_ratio, expected_max_sharpe, factor_regression,
                                     performance_summary, probabilistic_sharpe_ratio)
 from strategy.combine import risk_parity_blend
 from strategy.engine import EngineConfig, run_backtest
@@ -59,6 +59,8 @@ class SuiteConfig:
     #: rename strategies' default universes for this suite, e.g. {sp500_pit: sp500}
     #: pins an older suite to the universe its published results used
     universe_alias: dict = field(default_factory=dict)
+    #: the verdict rule: "" = the v4 rule; "scorecard_v11" = scorecard tiers (docs/research/PASS_STANDARD.md)
+    pass_standard: str = ""
 
     @classmethod
     def from_dict(cls, d: dict) -> "SuiteConfig":
@@ -141,6 +143,10 @@ class SuiteRunner:
                            _engine(self.cfg, spec.universe, bps), session=sig.session)
         return sig, out, inputs
 
+    def _excess(self, x: pd.Series) -> pd.Series:
+        """Returns in excess of the daily risk-free rate (0 where it is missing)."""
+        return x - self.rf.reindex(x.index).fillna(0.0)
+
     def summarize(self, net: pd.Series, out=None) -> dict:
         c = self.cfg
         kw = {}
@@ -186,16 +192,15 @@ class SuiteRunner:
                 }
             attribution = {}
             if self.factors is not None:
-                ex = net - self.rf.reindex(net.index).fillna(0.0)
-                cols = ["Mkt-RF", "SMB", "HML", "RMW", "CMA", "Mom"]
-                attribution = factor_regression(ex, self.factors[cols])
-            dev_ex = _period(net, None, c.dev_end) - self.rf.reindex(_period(net, None, c.dev_end).index).fillna(0)
+                attribution = factor_regression(self._excess(net), self.factors[FF6_FACTORS])
+            dev_ex = self._excess(_period(net, None, c.dev_end))
             dev_sr = float(dev_ex.mean() / dev_ex.std(ddof=1)) if len(dev_ex) > 60 else float("nan")
             if not spec.reference:
                 dev_trial_srs.append(dev_sr)
 
-            extras = {"last_target": sig.targets.dropna(how="all").iloc[[-1]].T.rename(columns=lambda _: "weight")
-                      if len(sig.targets.dropna(how="all")) else pd.DataFrame()}
+            rows_set = sig.targets.dropna(how="all")
+            extras = {"last_target": rows_set.iloc[[-1]].T.rename(columns=lambda _: "weight")
+                      if len(rows_set) else pd.DataFrame()}
             for k, v in inputs.items():
                 if k.endswith("__diagnostics") and isinstance(v, dict):
                     for dk, dv in v.items():
@@ -214,8 +219,7 @@ class SuiteRunner:
                 "cost_bps": c.cost_bps.get(spec.universe), "summary": summ,
                 "cost_curve": cost_curve, "attribution": attribution, "diagnostics": diag,
             }
-            self.store.save_config(suite_id, spec.label, frame,
-                                   {k: v for k, v in results[spec.label].items()}, extras=extras)
+            self.store.save_config(suite_id, spec.label, frame, dict(results[spec.label]), extras=extras)
 
         # ── alpha against the survivorship-bias proxy (pre-registered v4 test) ─
         if "equal_weight" in nets:
@@ -252,7 +256,7 @@ class SuiteRunner:
                         logger.warning("grid point %s %s failed: %s", spec.strategy, params, exc)
                         continue
                     r = _period(out.returns.loc[_active_start(out):], None, c.dev_end)
-                    ex = r - self.rf.reindex(r.index).fillna(0)
+                    ex = self._excess(r)
                     sr = float(ex.mean() / ex.std(ddof=1)) if len(ex) > 60 and ex.std() > 0 else float("nan")
                     dev_trial_srs.append(sr)
                     rows.append({**dict(zip(keys, combo)), "dev_sharpe": sr * math.sqrt(252)})
@@ -270,14 +274,15 @@ class SuiteRunner:
         hold_srs = []
         for label, net in nets.items():
             h = _period(net, c.holdout_start, None)
-            ex = h - self.rf.reindex(h.index).fillna(0)
+            ex = self._excess(h)
             hold_srs.append(float(ex.mean() / ex.std(ddof=1)) if len(ex) > 60 else float("nan"))
         for label, net in nets.items():
             d = _period(net, None, c.dev_end)
             h = _period(net, c.holdout_start, None)
-            rf_d, rf_h = self.rf.reindex(d.index).fillna(0), self.rf.reindex(h.index).fillna(0)
-            results[label]["dsr_dev"] = deflated_sharpe_ratio(d - rf_d, dev_trial_srs, n_trials) if len(d) > 60 else None
-            results[label]["dsr_holdout"] = deflated_sharpe_ratio(h - rf_h, hold_srs, len(hold_srs)) if len(h) > 60 else None
+            results[label]["dsr_dev"] = (deflated_sharpe_ratio(self._excess(d), dev_trial_srs, n_trials)
+                                         if len(d) > 60 else None)
+            results[label]["dsr_holdout"] = (deflated_sharpe_ratio(self._excess(h), hold_srs, len(hold_srs))
+                                             if len(h) > 60 else None)
 
         # ── rule-based blend ─────────────────────────────────────────────────
         bench_dev = results.get(c.benchmark, {}).get("summary", {}).get("dev", {}).get("sharpe", -np.inf)
@@ -304,11 +309,10 @@ class SuiteRunner:
                 "reference": "Forecast/strategy combination: Timmermann (2006); rpaper_1 (Turgay 2025)",
                 "summary": summ, "cost_curve": {}, "diagnostics": {
                     "avg_weights": weights.mean().round(3).to_dict()},
-                "attribution": factor_regression(blended - self.rf.reindex(blended.index).fillna(0),
-                                                 self.factors[["Mkt-RF", "SMB", "HML", "RMW", "CMA", "Mom"]])
+                "attribution": factor_regression(self._excess(blended), self.factors[FF6_FACTORS])
                 if self.factors is not None else {},
-                "dsr_dev": deflated_sharpe_ratio(d - self.rf.reindex(d.index).fillna(0), dev_trial_srs, n_trials),
-                "dsr_holdout": probabilistic_sharpe_ratio(h - self.rf.reindex(h.index).fillna(0)),
+                "dsr_dev": deflated_sharpe_ratio(self._excess(d), dev_trial_srs, n_trials),
+                "dsr_holdout": probabilistic_sharpe_ratio(self._excess(h)),
             }
             results["blend"] = blend_result
             self.store.save_config(suite_id, "blend", frame, blend_result, extras={"weights": weights})
@@ -322,7 +326,8 @@ class SuiteRunner:
             "dev_trial_sharpes_ann": [float(x * math.sqrt(252)) for x in own_srs],
             "protocol": {k: getattr(c, k) for k in ("start", "end", "dev_end", "holdout_start",
                                                     "execution_lag", "cost_bps", "borrow_bps",
-                                                    "financing_spread_bps", "cost_grid", "benchmark", "blend")},
+                                                    "financing_spread_bps", "cost_grid", "benchmark", "blend")}
+            | ({"pass_standard": c.pass_standard} if c.pass_standard else {}),
             "n_trials_dev": n_trials,
             "n_trials_this_suite": n_own,
             "results": results,

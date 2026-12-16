@@ -1,0 +1,41 @@
+# Suite v9: pre-registered in docs/research/PREREGISTRATION_v9.md (2026-12-16).
+# Do not change rules here without logging a deviation there.
+start: "2000-01-01"
+end: null
+dev_end: "2017-12-31"
+holdout_start: "2018-01-01"
+execution_lag: 1
+cost_bps: {sp500: 5.0, sp500_pit: 5.0, sector_etfs: 2.0, spy: 2.0}
+borrow_bps: 50.0
+financing_spread_bps: 100.0
+cost_grid: [0, 2, 5, 10, 20, 40]
+benchmark: buy_hold
+sensitivity: false
+blend: null
+prior_suites: [suite_v3_main, suite_v4_main, suite_v5_main, suite_v6_main, suite_v7_main, suite_v8_main]
+configs:
+  # references (not counted as trials)
+  - {strategy: buy_hold, reference: true}
+  - {strategy: equal_weight, reference: true}
+  - {strategy: momentum, reference: true}
+  # A. SEC EDGAR filing metadata (trials 192-195)
+  - {strategy: restatement_short, category: market_neutral}
+  - {strategy: late_filer_short, category: market_neutral}
+  - {strategy: earnings_delay, category: market_neutral}
+  - {strategy: filing_size_change, category: market_neutral}
+  # B. FINRA short-sale volume (trial 196)
+  - {strategy: short_volume, category: market_neutral}
+  # C. XBRL accounting (trials 197-199)
+  - {strategy: cash_profitability, category: long_only}
+  - {strategy: piotroski, category: long_only}
+  - {strategy: rd_intensity, category: long_only}
+  # D. Macro, positioning and calendar timing (trials 200-204)
+  - {strategy: claims_timing, category: timing}
+  - {strategy: yield_curve_timing, category: timing}
+  - {strategy: cot_timing, category: timing}
+  - {strategy: lunar, category: timing}
+  - {strategy: breadth_timing, category: timing}
+  # E. Price and corporate-action anomalies (trials 205-207)
+  - {strategy: long_term_reversal, category: long_only}
+  - {strategy: bab, category: market_neutral}
+  - {strategy: split_drift, category: long_only}

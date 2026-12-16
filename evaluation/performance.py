@@ -178,6 +178,9 @@ def _nw_lags(n: int) -> int:
     return max(1, int(math.floor(4.0 * (n / 100.0) ** (2.0 / 9.0))))
 
 
+FF6_FACTORS = ["Mkt-RF", "SMB", "HML", "RMW", "CMA", "Mom"]   # Fama-French 5 + momentum
+
+
 def factor_regression(excess: pd.Series, factors: pd.DataFrame, periods: int = 252) -> dict:
     """OLS of strategy excess returns on factor returns with Newey-West HAC
     standard errors. Returns annualised alpha, its t-stat, betas and R²."""

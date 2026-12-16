@@ -17,7 +17,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .base import BaseStrategy, StrategySignal, eligible, register_strategy
+from .base import (BaseStrategy, StrategySignal, brief_frame, brief_row, eligible, empty_briefs,
+                   register_strategy, write_row)
 
 
 def big_moves(close: pd.DataFrame, ok: pd.DataFrame, vol_window: int = 63, top_vol: float = 0.3,
@@ -81,13 +82,6 @@ class NewsMovers(BaseStrategy):
     requires = ("news_brief",)
     defaults = {"hold_reversal": 5, "hold_drift": 10, "slot": 0.05, "max_names": 20, "stale_days": 3}
 
-    @staticmethod
-    def _frame(inputs) -> pd.DataFrame:
-        f = (inputs or {}).get("news_brief")
-        if f is None or len(f) == 0:
-            return pd.DataFrame(columns=["brief"], index=pd.DatetimeIndex([]))
-        return f.sort_index()
-
     def picks(self, frame: pd.DataFrame, sessions: pd.DatetimeIndex) -> list[tuple[pd.Timestamp, str, str]]:
         """(brief time, ticker, bucket) for every classification still inside its hold.
         ``sessions``: closes known at decision time; a pick from a brief on day D has
@@ -126,20 +120,16 @@ class NewsMovers(BaseStrategy):
     def generate(self, panel, inputs=None) -> StrategySignal:
         idx = panel.close.index
         targets = pd.DataFrame(np.nan, index=idx, columns=panel.close.columns)
-        frame = self._frame(inputs)
+        frame = brief_frame(inputs)
         for t in frame.index:
-            pos = idx.searchsorted(pd.Timestamp(t.date()), side="left") - 1
-            if pos < 0:
+            row = brief_row(idx, t)
+            if row is None:
                 continue
-            row = idx[pos]
-            w = self._weights(frame[frame.index <= t], panel, row)
-            targets.loc[row] = 0.0
-            if len(w):
-                targets.loc[row, w.index] = w.values
+            write_row(targets, row, self._weights(frame[frame.index <= t], panel, row))
         return StrategySignal(targets=targets, diagnostics={"briefs": len(frame)})
 
     def live_snapshot(self, panel, inputs, now: pd.Timestamp) -> tuple[pd.Series, pd.Timestamp]:
-        frame = self._frame(inputs)
+        frame = brief_frame(inputs)
         frame = frame[frame.index <= now]
         cash = pd.Series(0.0, index=["SPY"])
         if frame.empty or (now - frame.index[-1]) > pd.Timedelta(days=self.params["stale_days"]):
@@ -159,6 +149,6 @@ class NewsMovers(BaseStrategy):
                        "expected": "drift" if i % 2 else "reversal"} for t, v in zz.head(6).items()]
             rows.append((d + pd.Timedelta(hours=30), {"market": {"stand_down": False}, "movers": movers}))
         if not rows:
-            return {"news_brief": pd.DataFrame(columns=["brief"], index=pd.DatetimeIndex([]))}
+            return {"news_brief": empty_briefs()}
         return {"news_brief": pd.DataFrame({"brief": [r[1] for r in rows]},
                                            index=pd.DatetimeIndex([r[0] for r in rows]))}

@@ -1,5 +1,5 @@
 # Local simulated account (no broker, no keys): forward record of dividend_increase alone, filled at official closes.
-# Generated from production.yaml defaults; edit freely. PAPER ONLY.
+# Based on the production.yaml template; edit freely. PAPER ONLY.
 account_name: shadow_dividend_increase
 broker:
   name: sim
@@ -29,6 +29,8 @@ risk:
   - XLU
   - XLV
   - XLY
+  - XLC
+  - XLRE
   max_gross_exposure: 1.0
   max_net_exposure: 1.0
   portfolio_drawdown_limit: 0.25
@@ -38,7 +40,7 @@ risk:
 orders:
   whole_shares: true
   min_order_notional: 25
-  max_order_notional: 55000   # just above the $50k sleeve: SPY timing needs single orders of $25-50k
+  max_order_notional: 55000   # just above the $50k sleeve: a large SPY position needs single orders of $25-50k
   max_turnover: 2.05
   min_weight_change: 0.005
   allow_short: false

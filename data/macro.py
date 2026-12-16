@@ -1,9 +1,9 @@
 """Daily macro series from FRED's public CSV endpoint (no API key).
 
-``load_fred_series("BAMLH0A0HYM2")`` returns a float Series indexed by
+``load_fred_series("BAA10Y")`` returns a float Series indexed by
 observation date. Missing values ('.' in FRED's CSV) become NaN. Publication
 lags are NOT applied here: the caller (a signal provider) aligns the series
-point-in-time. Downloads are cached as parquet under ``data/cache/``.
+point-in-time. Downloads are cached as parquet under ``data/cache/prices/``.
 
 Caveat: FRED serves only about the last three years of the ICE BofA
 (``BAML*``) series because of ICE licensing, whatever date range is asked for.
@@ -19,12 +19,13 @@ from pathlib import Path
 
 import pandas as pd
 
+from ._http import USER_AGENT
 from .panel import DEFAULT_CACHE
 
 logger = logging.getLogger(__name__)
 
 _URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}"
-_UA = {"User-Agent": "stock-research-script admin@example.org"}
+_UA = {"User-Agent": USER_AGENT}
 
 
 def _parse_fred_csv(text: str, series_id: str) -> pd.Series:

@@ -1,7 +1,7 @@
 # Local simulated account: news_movers (v7, research agent classifies big movers in volatile
 # S&P names; rebound and drift buys), pre-registered in docs/research/PREREGISTRATION_v7.md.
 # Trades at the open and the close; retires permanently at -5% / -10% drawdown. PAPER ONLY.
-# Generated from production.yaml defaults; edit freely. PAPER ONLY.
+# Based on the production.yaml template; edit freely. PAPER ONLY.
 account_name: news_movers_sim
 broker:
   name: sim
@@ -42,7 +42,7 @@ risk:
 orders:
   whole_shares: true
   min_order_notional: 25
-  max_order_notional: 55000   # just above the $50k sleeve: SPY timing needs single orders of $25-50k
+  max_order_notional: 55000   # just above the $50k sleeve: a large SPY position needs single orders of $25-50k
   max_turnover: 2.05
   min_weight_change: 0.005
   allow_short: false

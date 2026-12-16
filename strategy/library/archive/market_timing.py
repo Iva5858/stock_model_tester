@@ -6,14 +6,10 @@ v3-v5 stay reproducible; hidden from ``alpha list`` unless ``--all``.
 """
 from __future__ import annotations
 
-from ..market_timing import (  # noqa: F401
-    BaseStrategy,
-    StrategySignal,
-    _single_asset_frame,
-    pd,
-    rebalance_mask,
-    register_strategy,
-)
+import pandas as pd
+
+from ..base import BaseStrategy, StrategySignal, rebalance_mask, register_strategy
+from ..market_timing import _single_asset_frame
 
 
 @register_strategy("trend_sma")

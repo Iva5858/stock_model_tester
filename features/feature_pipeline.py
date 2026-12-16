@@ -7,6 +7,8 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
+from features.transforms.technical import TechnicalTransform
+
 
 @dataclass
 class FeatureConfig:
@@ -84,7 +86,7 @@ def build_features(df: pd.DataFrame, config: FeatureConfig) -> PipelineOutput:
             )
 
         if config.technical_indicators:
-            _add_technical_indicators(df, feat)
+            TechnicalTransform().fit_transform(df, feat, True)
 
     # Target construction — supports h>1
     close = df["close"]
@@ -175,23 +177,3 @@ def walk_forward_splits(
         ))
         t = end
     return splits
-
-
-def _add_technical_indicators(df: pd.DataFrame, feat: pd.DataFrame) -> None:
-    try:
-        import ta
-    except ImportError:
-        raise ImportError("Install 'ta' to use technical_indicators: pip install ta")
-
-    close = df["close"]
-
-    feat["rsi_14"] = ta.momentum.RSIIndicator(close=close, window=14).rsi()
-
-    macd = ta.trend.MACD(close=close)
-    feat["macd"] = macd.macd()
-    feat["macd_signal"] = macd.macd_signal()
-
-    bb = ta.volatility.BollingerBands(close=close)
-    feat["bb_upper"] = bb.bollinger_hband()
-    feat["bb_lower"] = bb.bollinger_lband()
-    feat["bb_width"] = bb.bollinger_wband()

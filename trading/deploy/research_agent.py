@@ -17,8 +17,12 @@ themes across horizons (daily / weekly / monthly / yearly): it is shown the
 previous watchlist and recent briefs every run, so it tracks what it has been
 watching for months, what is new, and what has resolved.
 
-The agent decides nothing. ``strategy/library/news_regime.py`` turns the
-brief into weights by a fixed, pre-registered rule.
+Since prompt v3 it also classifies the previous session's big movers in
+volatile S&P names (news or no news, drift or reversal expected).
+
+The agent decides nothing. Fixed, pre-registered rules turn the brief into
+weights: ``news_regime`` (``strategy/library/news_regime.py``) and
+``news_movers`` (``strategy/library/short_term.py``).
 """
 from __future__ import annotations
 
@@ -282,6 +286,15 @@ def discord_summary(brief: dict, meta: dict, changes: dict) -> str:
     return "\n".join(lines)
 
 
+def _notifier():
+    """Jordan, with the same webhook and dedupe state as the trader's default account settings."""
+    from trading.deploy.main import load_secrets
+    from trading.deploy.notify import Notifier
+    load_secrets()
+    return Notifier(os.environ.get("TRADING_ALERT_WEBHOOK"),
+                    state_file=Path("trading/state/notify_state.json"))
+
+
 def run_research(kind: str, now: dt.datetime | None = None, model: str = DEFAULT_MODEL,
                  account: str | None = "news_regime_sim", notify: bool = True,
                  caller=call_claude, movers_fn=compute_movers) -> dict:
@@ -308,11 +321,7 @@ def run_research(kind: str, now: dt.datetime | None = None, model: str = DEFAULT
                    if w["status"] == k and old_status.get(w["id"]) != k] for k in ("new", "escalating", "resolved")}
     if notify:
         try:
-            from trading.deploy.main import load_secrets
-            from trading.deploy.notify import Notifier
-            load_secrets()
-            Notifier(os.environ.get("TRADING_ALERT_WEBHOOK"),
-                     state_file=Path("trading/state/notify_state.json")).send(discord_summary(brief, meta, changes))
+            _notifier().send(discord_summary(brief, meta, changes))
         except Exception as e:                       # a notification never fails the research run
             log.error("brief notification failed: %s", e)
     return brief
@@ -344,11 +353,7 @@ def run(kind, force, model, no_notify):
     except Exception as e:
         log.exception("research run failed")
         try:
-            from trading.deploy.main import load_secrets
-            from trading.deploy.notify import Notifier
-            load_secrets()
-            Notifier(os.environ.get("TRADING_ALERT_WEBHOOK"),
-                     state_file=Path("trading/state/notify_state.json")).alert(
+            _notifier().alert(
                 f"[research] {kind} brief failed: {type(e).__name__}: {str(e)[:300]}", now.date())
         except Exception:
             pass

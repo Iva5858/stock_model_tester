@@ -28,11 +28,10 @@ import logging
 import numpy as np
 import pandas as pd
 
+from experiments.providers import register_signal_provider
 from models import get_model_class
 
 logger = logging.getLogger(__name__)
-
-from experiments.providers import get_signal_provider, register_signal_provider  # noqa: F401,E402
 
 
 def _first_day_of_month(index: pd.DatetimeIndex) -> pd.Series:
@@ -98,7 +97,8 @@ def eligible_universe(panel, min_history: int = 252) -> pd.DataFrame:
 def ml_scores(panel, execution_lag: int = 1, model: str = "LightGBM",
               model_params: dict | None = None, horizon: int = 21, first_test_year: int = 2006,
               min_train_months: int = 36,
-              extra_features: dict[str, pd.DataFrame] | None = None) -> tuple[pd.DataFrame, dict]:
+              extra_features: dict[str, pd.DataFrame] | None = None,
+              **kw) -> tuple[pd.DataFrame, dict]:
     """Walk-forward cross-sectional scores on the first trading day of each month.
 
     Returns (scores, diagnostics). ``scores`` is date x ticker, NaN except on
