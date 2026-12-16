@@ -44,7 +44,8 @@ class SuiteConfig:
     dev_end: str = "2017-12-31"
     holdout_start: str = "2018-01-01"
     execution_lag: int = 1
-    cost_bps: dict = field(default_factory=lambda: {"sp500": 5.0, "sector_etfs": 2.0, "spy": 2.0})
+    cost_bps: dict = field(default_factory=lambda: {"sp500": 5.0, "sp500_pit": 5.0,
+                                                    "sector_etfs": 2.0, "spy": 2.0})
     borrow_bps: float = 50.0
     financing_spread_bps: float = 100.0
     cost_grid: list = field(default_factory=lambda: [0, 2, 5, 10, 20, 40])
@@ -55,6 +56,9 @@ class SuiteConfig:
     sensitivity: bool = True
     #: earlier suites whose trials count toward this suite's multiple-testing bar
     prior_suites: list = field(default_factory=list)
+    #: rename strategies' default universes for this suite, e.g. {sp500_pit: sp500}
+    #: pins an older suite to the universe its published results used
+    universe_alias: dict = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, d: dict) -> "SuiteConfig":
@@ -74,11 +78,12 @@ class ConfigSpec:
     reference: bool = False
 
     @classmethod
-    def parse(cls, d: dict) -> "ConfigSpec":
+    def parse(cls, d: dict, alias: dict | None = None) -> "ConfigSpec":
         strat_cls = get_strategy(d["strategy"])
         params = d.get("params", {}) or {}
         label = d.get("label") or strat_cls(**params).label()
-        return cls(d["strategy"], params, label, d.get("universe", strat_cls.default_universe),
+        universe = d.get("universe") or (alias or {}).get(strat_cls.default_universe, strat_cls.default_universe)
+        return cls(d["strategy"], params, label, universe,
                    d.get("category", ""), bool(d.get("reference", False)))
 
 
@@ -154,7 +159,7 @@ class SuiteRunner:
     # ── suite ────────────────────────────────────────────────────────────────
     def run(self, suite_id: str, progress: Callable[[str], None] = print) -> dict:
         c = self.cfg
-        specs = [ConfigSpec.parse(d) for d in c.configs]
+        specs = [ConfigSpec.parse(d, c.universe_alias) for d in c.configs]
         results: dict[str, dict] = {}
         nets: dict[str, pd.Series] = {}
         dev_trial_srs: list[float] = []

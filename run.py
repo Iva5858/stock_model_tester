@@ -1050,7 +1050,7 @@ def alpha_sweep(config, suite_id, no_sensitivity, refresh_data, report, report_t
     if no_sensitivity:
         cfg.sensitivity = False
     cfg.end = cfg.end or _yesterday()
-    specs = [ConfigSpec.parse(d) for d in cfg.configs]
+    specs = [ConfigSpec.parse(d, cfg.universe_alias) for d in cfg.configs]
     panels = _load_panels({s.universe for s in specs}, cfg.start, cfg.end, refresh_data)
     requires = {r for s in specs for r in get_strategy(s.strategy).requires}
     providers = {r: get_signal_provider(r) for r in requires}

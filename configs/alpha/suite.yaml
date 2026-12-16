@@ -19,6 +19,8 @@ blend:
   beat_benchmark: true    # and development Sharpe above SPY's
   exclude: [buy_hold, equal_weight]
 
+# v3 results were produced on today's constituents; keep them reproducible.
+universe_alias: {sp500_pit: sp500}
 configs:
   # Benchmarks
   - {strategy: buy_hold}

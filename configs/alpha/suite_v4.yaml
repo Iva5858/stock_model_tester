@@ -5,7 +5,8 @@ end: null
 dev_end: "2017-12-31"
 holdout_start: "2018-01-01"
 execution_lag: 1
-cost_bps: {sp500: 5.0, sector_etfs: 2.0, spy: 2.0}
+cost_bps: {sp500: 5.0, sp500_pit: 5.0, sector_etfs: 2.0, spy: 2.0}
+# primary stock universe is point-in-time S&P 500 (deviation 14)
 borrow_bps: 50.0
 financing_spread_bps: 100.0
 cost_grid: [0, 2, 5, 10, 20, 40]

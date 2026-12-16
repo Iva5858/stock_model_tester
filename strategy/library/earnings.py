@@ -99,7 +99,7 @@ def _synthetic_ear(panel, every: int = 63) -> pd.DataFrame:
 
 
 class _EarningsDriftBase(BaseStrategy):
-    default_universe = "sp500"
+    default_universe = "sp500_pit"
     requires = ("earnings_ear",)
     defaults: dict = {}
     grid: dict = {}

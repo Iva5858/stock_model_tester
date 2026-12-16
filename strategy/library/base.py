@@ -64,7 +64,7 @@ class StrategySignal:
 class BaseStrategy(ABC):
     name: str = "base"
     #: universe the strategy was designed for (CLI default)
-    default_universe: str = "sp500"
+    default_universe: str = "sp500_pit"
     #: one-line description and the paper it comes from
     description: str = ""
     reference: str = ""

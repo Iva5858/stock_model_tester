@@ -44,7 +44,7 @@ class MLRankerFund(BaseStrategy):
     reference = ("Gu, Kelly & Xiu (2020) 'Empirical Asset Pricing via Machine Learning', RFS; "
                  "Novy-Marx (2013); Fama & French (2015); Cooper, Gulen & Schill (2008); "
                  "Pontiff & Woodgate (2008)")
-    default_universe = "sp500"
+    default_universe = "sp500_pit"
     requires = ("ml_scores_fund",)
     defaults = {"quantile": 0.1, "long_short": False}
     grid: dict = {}
@@ -89,7 +89,7 @@ class QualityValue(BaseStrategy):
                  "Fama & French (2015) 'A Five-Factor Asset Pricing Model', JFE; Cooper, Gulen & "
                  "Schill (2008) 'Asset Growth and the Cross-Section of Stock Returns', JF; Pontiff & "
                  "Woodgate (2008) 'Share Issuance and Cross-Sectional Returns', JF")
-    default_universe = "sp500"
+    default_universe = "sp500_pit"
     requires = ("fundamentals",)
     defaults = {"quantile": 0.1}
     grid: dict = {}
