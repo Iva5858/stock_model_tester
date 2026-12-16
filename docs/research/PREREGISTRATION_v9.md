@@ -158,4 +158,22 @@ The same point-in-time rule as the v4 `fundamentals` provider: values from a 10-
 
 ## Deviations
 
-(none yet)
+- **200 `claims_timing`:** ambiguities resolved before any backtest.
+  - "The prior 52 weeks" excludes the current week, as in the Sahm rule ("its low during the previous 12 months"). So x can be negative, and the first value needs 4 + 52 weeks of data.
+  - FRED serves today's vintage of `ICSA`, whose seasonal factors are revised every year. Real-time vintages (ALFRED) are not used, so a small revision look-ahead remains.
+  - Releases moved by holidays are not modelled. An earlier release (the Wednesday before Thanksgiving) is used from Thursday as usual, which is conservative.
+- **201 `yield_curve_timing`:** ambiguities resolved before any backtest.
+  - The trigger at session *t* needs two things: the 20-session average is ≥ 0 at *t*, and it was < 0 on each of the 20 sessions before.
+  - Exposure is 0.3 from the target set at the close of *t* for 252 sessions, *t* included. A new trigger inside the window restarts it.
+  - The spread is aligned to the panel's sessions (2000 onward, one-session lag, gaps forward-filled at most 5 sessions). Inversions before 2000 are not seen.
+- **202 `cot_timing`:** ambiguities resolved before any backtest.
+  - **Contract:** CFTC contract market code `13874A`, selected by code. Its name changed from "E-MINI S&P 500 STOCK INDEX - INTERNATIONAL MONETARY MARKET" (1997-09-16 onward), to "... - CHICAGO MERCANTILE EXCHANGE" (2000-08-29), to "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE" (2022-02-08).
+  - **Files:** `deacot1986_2016.zip` and `deacot{YEAR}.zip` from 2017.
+  - **Percentile:** the share of the trailing 156 reports, the current one included, whose value is ≤ the current one. The full 156 reports are required, so the first signal is in 2000-10.
+  - **Release dates:** the Friday after the report date, moved one business day per US federal holiday between the report date and that Friday. That is conservative: the CFTC sometimes publishes on a holiday-shortened schedule. Shutdown backlogs:
+    - **2025:** the CFTC's catch-up table of 2025-12-09.
+    - **2018-19:** reconstructed from press release 7864-19. The 2018-12-24 report was published 2019-02-01, then one report each Tuesday and Friday until current (2019-03-08).
+    - **2013:** a conservative bound. Every report from 2013-10-01 to 2013-10-29 counts as released 2013-11-08, the date the CFTC said it would be current again.
+  - **Use:** a report is usable from the first session strictly after its release date, and is forward-filled until the next.
+- **203 `lunar`:** "within ±7 calendar days" compares the session's calendar date with the new moon's UTC calendar date. It applies to the session whose return is earned (the `earn_days` convention of `turn_of_month`), so a target set at close *t* is planned for the session after *t+1*.
+- **204 `breadth_timing`:** "eligible members" uses the standard `eligible(panel)`: a current `sp500_pit` member with ≥ 95% of 252 sessions of history, and a defined 200-session average. So the first signal is at the end of 2000. The panel's residual survivorship bias (missing delisted names) carries into breadth.
