@@ -31,6 +31,8 @@ SECTOR_ETFS = ["XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "
 HORIZONS = ["daily", "weekly", "monthly", "yearly"]
 STATUSES = ["new", "ongoing", "escalating", "fading", "resolved", "dropped"]
 KINDS = ["morning", "midday"]
+MOVER_CATEGORIES = ["earnings", "guidance", "m&a", "regulatory_legal", "product", "management",
+                    "analyst", "macro_sector", "no_news", "other"]
 
 _TICKER = re.compile(r"^[A-Z][A-Z0-9.\-]{0,6}$")
 
@@ -39,7 +41,8 @@ _TICKER = re.compile(r"^[A-Z][A-Z0-9.\-]{0,6}$")
 BRIEF_SCHEMA: dict = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["market", "sectors", "stocks", "watchlist", "events", "report_markdown", "sources"],
+    "required": ["market", "sectors", "stocks", "movers", "watchlist", "events", "report_markdown",
+                 "sources"],
     "properties": {
         "market": {
             "type": "object",
@@ -77,6 +80,25 @@ BRIEF_SCHEMA: dict = {
                                "confidence": {"type": "number", "minimum": 0, "maximum": 1},
                                "horizon": {"type": "string", "enum": HORIZONS},
                                "catalyst": {"type": "string"}},
+            },
+        },
+        "movers": {
+            "type": "array",
+            "description": "one entry for EVERY ticker in the movers list you were given (empty if none)",
+            "items": {
+                "type": "object", "additionalProperties": False,
+                "required": ["ticker", "news_driven", "fundamental", "category", "expected", "note"],
+                "properties": {"ticker": {"type": "string"},
+                               "news_driven": {"type": "boolean",
+                                               "description": "a specific, dated news item explains the move"},
+                               "fundamental": {"type": "boolean",
+                                               "description": "the news changes the company's cash flows or risk "
+                                                             "(earnings, guidance, M&A, regulatory/legal, product, "
+                                                             "management); false for no news, sector or macro "
+                                                             "sympathy moves, analyst notes or flows"},
+                               "category": {"type": "string", "enum": MOVER_CATEGORIES},
+                               "expected": {"type": "string", "enum": ["reversal", "drift", "unclear"]},
+                               "note": {"type": "string"}},
             },
         },
         "watchlist": {
@@ -128,7 +150,8 @@ def _str(x, n: int = 2000) -> str:
     return str(x)[:n] if x is not None else ""
 
 
-def normalise(raw: dict, *, date: str, kind: str, generated_at: str, model: str) -> dict:
+def normalise(raw: dict, *, date: str, kind: str, generated_at: str, model: str,
+              movers_input: list[dict] | None = None) -> dict:
     """Validate an agent answer into a brief. Bad values are clipped or dropped,
     never trusted: the trading rule only ever sees numbers in their ranges."""
     if kind not in KINDS:
@@ -149,6 +172,20 @@ def normalise(raw: dict, *, date: str, kind: str, generated_at: str, model: str)
                        "confidence": _num(s.get("confidence"), 0, 1),
                        "horizon": s.get("horizon") if s.get("horizon") in HORIZONS else "daily",
                        "catalyst": _str(s.get("catalyst"), 500)})
+    given = {m["ticker"]: m for m in (movers_input or [])}
+    movers, seen_m = [], set()
+    for x in raw.get("movers") or []:
+        t = str(x.get("ticker", "")).upper().strip().replace(".", "-")
+        if t not in given or t in seen_m:              # only names we supplied; the move is ours, not the agent's
+            continue
+        seen_m.add(t)
+        movers.append({"ticker": t, "move": float(given[t]["move"]), "sigma": float(given[t].get("sigma", 0.0)),
+                       "news_driven": bool(x.get("news_driven", False)),
+                       "fundamental": bool(x.get("fundamental", False)),
+                       "category": x.get("category") if x.get("category") in MOVER_CATEGORIES else "other",
+                       "expected": x.get("expected") if x.get("expected") in ("reversal", "drift", "unclear")
+                       else "unclear",
+                       "note": _str(x.get("note"), 400)})
     watch = []
     for w in raw.get("watchlist") or []:
         if not w.get("id"):
@@ -168,6 +205,7 @@ def normalise(raw: dict, *, date: str, kind: str, generated_at: str, model: str)
                    "summary": _str(m.get("summary"), 3000)},
         "sectors": sectors,
         "stocks": stocks[:25],
+        "movers": movers,
         "watchlist": watch[:60],
         "events": [{"when": _str(e.get("when"), 60), "what": _str(e.get("what"), 300),
                     "importance": e.get("importance") if e.get("importance") in ("low", "medium", "high") else "low"}

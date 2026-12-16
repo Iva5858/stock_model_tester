@@ -16,7 +16,7 @@ A living reference for every **active** strategy in the registry: what it is, ho
 | Universe | v3 stock strategies ran on `sp500` (today's members, entered at "date added"; **survivorship-biased**). v4/v5 ran on `sp500_pit` (point-in-time membership since 1996, removed names included where free prices exist). SPY and sector-ETF strategies have no survivorship bias. |
 | Pre-registration | v4, v5 and v6 rules, parameters and pass criteria are written down before coding ([v4](research/PREREGISTRATION_v4.md), [v5](research/PREREGISTRATION_v5.md), [v6](research/PREREGISTRATION_v6.md)). v3 was not pre-registered. Changes after results are "Deviations" and count as extra trials. |
 | Pass criteria (v4+) | **Long-only stock:** holdout alpha vs `equal_weight`, Newey-West t ≥ 2.0, **and** Sharpe above SPY's. **SPY timing:** Sharpe above SPY's **and** max drawdown no worse than SPY's. **Market-neutral:** Sharpe ≥ 0.5 and PSR ≥ 0.95. A pass with development Deflated Sharpe < 0.5 is only "promising, not established". |
-| Multiple testing | 180 backtested trials (v3 156 + v4 13 + v5 7 + v6 4); the best development Sharpe expected from luck alone is **1.10**. `news_regime` is trial 181, forward-tested only. |
+| Multiple testing | 180 backtested trials (v3 156 + v4 13 + v5 7 + v6 4); the best development Sharpe expected from luck alone is **1.10**. `news_regime` (181) and `news_movers` (183) are forward-tested only; `vol_reversal` is trial 182. |
 
 Benchmark on the holdout: SPY Sharpe 0.59, CAGR 12.9%, max drawdown −34%.
 
@@ -27,6 +27,8 @@ Dev / holdout numbers come from `results/alpha/suite_v{3,4,5,6}_main/configs/<la
 | Strategy | Category | Universe | Rebalance | Dev Sharpe | Holdout Sharpe | Holdout max DD | Status |
 |---|---|---|---|---:|---:|---:|---|
 | `news_regime` | LLM research + rule | sp500_etfs (stocks, 11 sector ETFs, SPY) | twice daily (open, close) | – | – | – | **Paper trading (simulated, from 2026-12-16).** Forward test only: an LLM cannot be honestly backtested |
+| `news_movers` | LLM research + rule (short-term) | sp500_etfs | twice daily (open, close) | – | – | – | **Paper trading (simulated, from 2026-12-16).** Forward test only |
+| `vol_reversal` | Short-term stock (price only) | sp500_pit | daily (events) | 0.41 [v7] | 0.35 | −57% | **Failed** (alpha vs equal weight t −0.4); forward-tested as the control for `news_movers` |
 | `buy_hold` | Benchmark | SPY | never | 0.30 | 0.59 | −34% | Benchmark |
 | `equal_weight` | Benchmark | sp500_pit | monthly | 0.56 [v4] | 0.49 | −40% | Benchmark (alpha baseline for long-only tests) |
 | `combo` | Combo | SPY + sp500_pit | when any component rebalances | – | – | – | **Paper trading (Alpaca paper)**; no backtest in any suite |
@@ -110,6 +112,30 @@ Common conventions in the rules below:
 - **Why it might work:** LLM readings of news headlines predicted next-day returns in Lopez-Lira & Tang (2023). Media tone predicts market returns (Tetlock 2007). Multi-agent LLM traders are an active research line (TradingAgents, Xiao et al. 2024). The evidence is young, concentrated in small caps, and decays, so this is a screening test.
 - **Evidence:** none yet. There is no backtest by design: the model already knows what happened after any past date. It is judged on the forward record only, with criteria fixed in [PREREGISTRATION_news.md](research/PREREGISTRATION_news.md) (first review after 126 trading days). Trial 181.
 - **Status:** Paper trading in `news_regime_sim.yaml` ($50k simulated). Each brief is posted to Discord and saved in `data/research/`.
+
+### `news_movers` — paper trading, simulated (short-term)
+- **What:** Short-term trades in volatile stocks after big one-day moves. The research agent decides whether each move was news-driven.
+- **How it trades:**
+  - **The list:** code computes the big movers among the most volatile 30% of S&P 500 names, |move| ≥ max(4%, 2.5σ). The morning brief gets the previous session's movers; the midday brief gets today's, from live Alpaca prices.
+  - **The agent's job:** for each mover it reports whether a dated news item explains the move, and whether that news is fundamental (earnings, guidance, M&A, regulatory or legal, product, management) or not (sector sympathy, analyst notes, flows, no news).
+  - **Rule:**
+    - a drop without fundamental news is a rebound buy, held 5 sessions;
+    - a jump on fundamental news that the agent expects to drift is held 10 sessions;
+    - everything else is skipped.
+    
+    Each name is 5%, at most 20 names, the rest SPY. Stand-down means cash.
+  - **Execution:** morning picks trade at the open, midday picks at the close.
+  - **Retirement:** permanent at −5% / −10% drawdown.
+- **Why it might work:** no-news moves reverse while news moves drift (Chan 2003). Liquidity provision pays most in volatile names and times (Nagel 2012). An LLM is a scalable news classifier (Lopez-Lira & Tang 2023).
+- **Evidence:** none yet. Forward test only (trial 183). Its control is `vol_reversal`, which buys every big drop with no news filter. Typically 0–6 movers qualify a day, so the account is mostly SPY with a few short-term names.
+- **Status:** Paper trading in `news_movers_sim.yaml` ($50k simulated).
+
+### `vol_reversal` — failed, forward-tested as a control
+- **What:** Buy sharp one-day drops in volatile S&P 500 names for a 5-day rebound. Price only, no news filter.
+- **How it trades:** daily. A one-day return ≤ −max(4%, 2.5σ_63) in the most volatile 30% of eligible members triggers a buy at the next close, held 5 sessions at 5% each (at most 20 names, largest standardised drops first). The rest goes to SPY.
+- **Why it might work:** short-term reversal is a liquidity premium, highest for non-news moves in volatile stocks (Nagel 2012; Da, Liu & Schaumburg 2014).
+- **Evidence:** v7: dev 0.41, holdout 0.35 vs SPY 0.59, max DD −57%, alpha vs equal weight t = −0.4 (vs SPY −4.4%/yr, t −1.1), 47× turnover, 33 bps break-even. **FAIL.**
+- **Status:** forward-tested in `vol_reversal_sim.yaml` ($50k simulated, close only), as pre-registered, as the no-news-filter control for `news_movers`. Expect the retirement rule to trigger in a sell-off.
 
 ---
 
