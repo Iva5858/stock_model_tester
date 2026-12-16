@@ -562,7 +562,7 @@ Rule (FINDINGS [§8](research/FINDINGS.md#8-archive)): a strategy is archived if
 | `late_filer_short` (v9) | 0.06 | Dev −0.09; short after NT 10-K / NT 10-Q; very few events in large caps |
 | `earnings_delay` (v9) | −0.12 | Dev −0.31; late reporters short, early ones long; 35× turnover |
 | `filing_size_change` (v9) | −0.60 | Dev −0.13; 10-K size-change "lazy prices" proxy; the size includes exhibits and XBRL, so it is too noisy |
-| `short_volume` (v9) | −1.26 | Dev −0.79; FINRA abnormal short-volume decile book; the sign is reversed (alpha −4.4%, t −3.8): off-exchange "short" volume is mostly market makers selling to buyers, so it marks buying pressure, not informed shorting |
+| `short_volume` (v9) | −1.26 | Dev −0.79; FINRA abnormal short-volume decile book; no signal before costs (holdout Sharpe −0.27 at 0 bps), then about 4%/yr of costs at 70× turnover |
 | `piotroski` (v9) | 0.14 | Dev 0.32; F ≥ 8 among cheap stocks held only 2–4 names, the rest SPY; alpha vs equal weight t −2.2 |
 | `bab` (v9) | −0.22 | Dev 0.19; beta-neutral betting against beta at about 2.1× gross; low-beta stocks lagged in the 2018+ market; max DD −54% |
 

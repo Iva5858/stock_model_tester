@@ -75,7 +75,6 @@ Ordered by prior plausibility × ease.
 
 | Idea | Why | Notes |
 |---|---|---|
-| **FINRA short volume as retail-flow (reversed sign)** | v9's `short_volume` lost with alpha t −3.8 in the holdout and the same sign in development. Off-exchange "short" volume is market makers filling buyers' orders. | Pre-register the opposite direction. Expect high turnover (70×); test a monthly version to cut costs. |
 | **R&D intensity, broader and within-industry** | `rd_intensity` passed but is concentrated (about 18 names) and driven by 2026. | Test it on top quintile, sector-neutral and R&D-capital (5-year amortised R&D stock, Lev & Sougiannis 1996) versions to see whether the effect is broad. Its forward record in `rd_intensity_sim` comes first. |
 | **10-K text similarity** (real Lazy Prices) | The size proxy failed because exhibits dominate. | Needs the main 10-K document text (see below). |
 
