@@ -181,7 +181,7 @@ Common conventions in the rules below:
 All trade only the SPY column (T-bills otherwise), so they have no survivorship bias.
 
 ### `trend_vol_panic` — near-miss, paper trading
-- **What:** `trend_vol`, except exposure is forced to at least 100% during the 63 sessions after a "panic day".
+- **What:** Holds SPY while it is above its 200-day average, scaled down when markets are volatile, but stays fully invested for three months after a panic sell-off day (`trend_vol` plus a panic override).
 - **How it trades:**
   - Base exposure = `trend_vol` raw exposure (below).
   - **Panic day:** SPY close ≤ 85% of its 252-session high (min 126 sessions) **and** VIX ≥ 30.
@@ -331,7 +331,7 @@ All of these face the survivorship test: on the holdout they must beat `equal_we
 - **Status:** Pass, paper trading in `rd_intensity_sim.yaml` ($50k simulated, from 2026-12-17). It has no retire rule: a 24%-volatility equity book would hit −5%/−10% on noise, so it is judged against SPY over time like the shadow accounts. Not to be tuned; real money only after a forward record.
 
 ### `rd_broad` — near-miss, paper trading (simulated)
-- **What:** The same R&D / market cap score as `rd_intensity`, but the top **quintile** (about 40 names) instead of the top decile.
+- **What:** Buys the roughly 40 S&P members that spend the most on R&D relative to their market value: the same score as `rd_intensity`, but the top **quintile** instead of the top decile.
 - **How it trades:** Monthly, long the top quintile of R&D / market cap among eligible members with R&D > 0, equal weight; 2.2× turnover a year.
 - **Why it was tested:** A robustness check of the v9 pass. If the R&D effect is real it should survive a broader, less concentrated book. It was chosen after `rd_intensity` passed, with the holdout disclosed (PREREGISTRATION_v10).
 - **Evidence:** v10: dev 1.11; holdout 0.71 vs SPY 0.59, max DD −33%. Alpha vs equal weight t = **1.98** (needs 2.0), so it **FAILS** by a hair and is a near-miss. FF6 alpha 5.6%/yr (t = 2.8). It beat SPY in 7 of 9 holdout years, with the same 2023–24 losses (−9, −21) and 2026 win (+44) as `rd_intensity`. It scores 6/9 on the scorecard (fails the rule, best-year and luck checks). The broader book keeps most of the edge, which supports the R&D effect being more than a few lucky names, but it is not independent evidence.

@@ -6,7 +6,8 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from trading.deploy.discord_bot import allowed, strategies_text, strategy_status  # noqa: E402
+from trading.deploy.discord_bot import (allowed, plain_verdict, strategies_text, strategy_status,  # noqa: E402
+                                        strategy_what)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,6 +26,13 @@ MD = """# Active strategies
 
 Text after the table.
 
+### `rd_intensity` — pass (fragile), paper trading
+- **What:** Buys the S&P members that spend the most on **R&D**.
+- **How it trades:** monthly.
+
+### `oil_timing`
+- **How it trades:** no What line here.
+
 | Strategy | Category | Holdout | Status |
 |---|---|---|---|
 | `other_table` | x | y | not the summary |
@@ -37,11 +45,25 @@ def test_strategy_status_reads_only_the_summary_table_and_strips_bold():
     assert st["rd_intensity"] == "PASS (fragile), paper trading (simulated). Alpha t = 2.4"
 
 
+def test_strategy_what_takes_the_what_line_of_each_section():
+    assert strategy_what(MD) == {"rd_intensity": "Buys the S&P members that spend the most on R&D."}
+
+
+def test_plain_verdicts():
+    assert plain_verdict("PASS (fragile), paper trading").startswith("✅") and "fragile" in plain_verdict("PASS (fragile)")
+    assert plain_verdict("Near-miss, paper trading (shadow only). Sharpe 0.02 below SPY").startswith("🟡")
+    assert plain_verdict("Failed (alpha t −0.4)").startswith("❌")
+    assert plain_verdict("Paper trading (simulated). Forward test only").startswith("🧪")
+    assert plain_verdict("Benchmark") == "Benchmark"
+
+
 def test_the_real_strategies_doc_covers_every_deployed_account():
-    st = strategy_status((ROOT / "docs/STRATEGIES.md").read_text())
+    md = (ROOT / "docs/STRATEGIES.md").read_text()
+    st, what = strategy_status(md), strategy_what(md)
     for p in (ROOT / "trading/deploy/accounts").glob("*.yaml"):
         name = yaml.safe_load(p.read_text())["strategy"]["name"]
         assert name in st, f"{p.name}: strategy {name} has no row in the STRATEGIES.md summary table"
+        assert what.get(name), f"{p.name}: strategy {name} has no '- **What:**' line in STRATEGIES.md"
 
 
 def _account(tmp_path, account, strategy, broker="sim", mode="paper"):
@@ -63,8 +85,9 @@ def test_strategies_text_lists_accounts_with_status_and_flags_missing_docs(tmp_p
     _account(tmp_path, "mystery_sim", "mystery")
     text = strategies_text(tmp_path / "accounts", md)
     assert "(2 accounts, all paper)" in text
-    assert "**rd_intensity_sim** → `rd_intensity`: PASS (fragile)" in text
-    assert "**mystery_sim** → `mystery`: ⚠️ not in STRATEGIES.md" in text
+    assert "**rd_intensity_sim**: ✅ passed" in text
+    assert "Buys the S&P members that spend the most on R&D." in text
+    assert "**mystery_sim**: ⚠️ not in STRATEGIES.md" in text
     assert "no closes yet" in text
 
 

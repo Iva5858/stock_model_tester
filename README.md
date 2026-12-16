@@ -564,7 +564,7 @@ trading/
 - `python -m trading.deploy.main notify-test` sends a test message.
 
 **Discord bot: `/strategies` and `/status`** (`trading/deploy/discord_bot.py`, launchd job `com.stockpredicting.discord`). Jordan also answers two read-only slash commands:
-- `/strategies` lists every running account, its strategy, that strategy's status line from `docs/STRATEGIES.md` and its return since start against SPY.
+- `/strategies` lists every running account. For each, it gives what the strategy does and its verdict in plain words (both taken from `docs/STRATEGIES.md`: the strategy's "What:" line and its summary-table status) and its return since start against SPY.
 - `/status` shows the scoreboard.
 
 It only answers you, and no command can trade. Setup, once:
