@@ -158,6 +158,22 @@ The same point-in-time rule as the v4 `fundamentals` provider: values from a 10-
 
 ## Deviations
 
+**Section A (192–195), implementation choices made before any backtest (2026-12-16).** None changes a registered rule; each picks the most literal reading where the text left a detail open.
+
+- **192–195 (data):** filings come from the EDGAR submissions metadata. Tickers map to CIKs point in time: the CIK that filed the most insider (Form 4) rows under the ticker in each year since 2006, switching on the new CIK's first such filing; today's SEC map fills the rest. This recovers predecessor CIKs of holding-company reorganisations (XOM, DIS, CI, MDT, APA…) and the old owners of reused tickers (El Paso, Clear Channel, King Pharma…). All 627 `sp500_pit` price tickers are matched. Residual gaps: reorganisations before 2006, and Fannie Mae and Freddie Mac before their 2008 SEC registration.
+- **192, 193, 195 (timing):** EDGAR stores no acceptance time before about 2002 (00:00 Eastern). Such filings count as accepted after the close of their filing date, so they start on the next session. Filings accepted before the first panel session are ignored, except 195, where they still set the score's 12-month validity.
+- **192, 193 (cap ties):** all events carry the same signal, so ties at the 20-name cap on one session go by ticker order. A new qualifying filing restarts the holding window.
+- **193 (forms):** only the forms `NT 10-K` and `NT 10-Q` count. `NT 10-K/A`, `NT 10-Q/A` and `NT 11-K` do not.
+- **194 (events):** an earnings event is an 8-K or 8-K/A with item 2.02, deduplicated as in `earnings_ear`: a filing within 5 sessions of the last kept one is the same release. Item 2.02 exists only from August 2004, so the first expected dates fall in August 2005.
+- **194 (dates):** dates are event sessions under the acceptance rule, and gaps are calendar days between them. When several releases fall 350–380 days before a release, the one closest to 364 days sets its expected date. For the late rule, every release *j* defines an expected date E = date_j + 364.
+- **194 (late):** "the session 5 sessions after the expected date" is the 5th session strictly after E. "No new 2.02 since E − 30 days" is checked through that session's close.
+- **194 (holding):** the short runs from that session and ends on the session of the next release, or after 40 sessions with the trigger session counted as the first. An early long is held on its event session plus 39 more.
+- **194 (ties and overlap):** at the 20-name cap, early ties go to more days early and late ties to ticker order. A name that is both long and short nets to zero.
+- **195 (forms):** `10-K405`, the 10-K variant used until 2003, counts as a 10-K. `10-KT` and `10-K/A` are excluded. "Previous 10-K" is the ticker's preceding 10-K whatever the gap.
+- **195 (score):** the score is valid from the event session until the same date 12 months later. A newer 10-K replaces it.
+- **195 (rebalance):** monthly, on the first session of each month, using the repo's `rebalance_mask` and `quantile_weights`. Quintiles need at least 25 valid names; the book is 0.5 long and 0.5 short.
+- **195 (data observation, no change):** the size is the whole submission including exhibits. First-time XBRL filers in 2009–2011 therefore show large size changes.
+
 Implementation choices, all made from the rule text and data quality before any return was computed:
 
 - **197–199, tag mapping.** Revenues, net income, CFO, Assets, GrossProfit and CostOfRevenue are the v4 `fundamentals` fields:
