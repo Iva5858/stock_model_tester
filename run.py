@@ -475,7 +475,9 @@ def list_results(results_dir: str, ticker: str, tickers: str, latest_only: bool)
               help="Ticker whose latest model predictions to ensemble (e.g. AAPL).")
 @click.option("--metric", default="directional_accuracy", show_default=True,
               help="Metric printed in the summary.")
-def ensemble(ticker: str, metric: str):
+@click.option("--horizon", default=1, show_default=True, type=int,
+              help="Only combine regression forecasts made at this horizon.")
+def ensemble(ticker: str, metric: str, horizon: int):
     """Build a simple forecast combination (equal-weight average) across all models.
 
     Loads the latest predictions.csv from every model for the given ticker,
@@ -500,7 +502,11 @@ def ensemble(ticker: str, metric: str):
     # Collect latest predictions.csv per model using FileResultsStore
     from evaluation.results_store import FileResultsStore as _FRS2
     _store2 = _FRS2(Path("results"))
-    records = [r for r in _store2.list_experiments(ticker=ticker) if r.model != "Ensemble"]
+    # Combine only like with like: same horizon, same regression target.
+    # Averaging an h=1 return forecast with an h=21 one (or a P(up)) is meaningless.
+    records = [r for r in _store2.list_experiments(ticker=ticker, horizon=horizon,
+                                                   target="next_return")
+               if r.model != "Ensemble"]
     seen_models: dict[str, Path] = {}
     for rec in records:
         seen_models[rec.model] = rec.path
@@ -539,12 +545,12 @@ def ensemble(ticker: str, metric: str):
 
     metric_names = ["rmse", "mae", "r2", "directional_accuracy", "sharpe",
                     "rank_ic", "max_drawdown", "calmar_ratio"]
-    metrics = compute_metrics(y_true, y_pred, metric_names)
+    metrics = compute_metrics(y_true, y_pred, metric_names, horizon=horizon)
     metrics["n_models"] = len(pred_frames)
 
     timestamp = _dt.now().strftime("%Y%m%d_%H%M%S")
     exp_id = f"Ensemble_{ticker}_{timestamp}"
-    results_dir = Path("results").resolve() / ticker / "Ensemble" / "h1" / "next_return" / exp_id
+    results_dir = Path("results").resolve() / ticker / "Ensemble" / f"h{horizon}" / "next_return" / exp_id
 
     save_results(
         results_dir=results_dir,
@@ -556,7 +562,7 @@ def ensemble(ticker: str, metric: str):
         feature_names=[],
         ticker=ticker,
         model="Ensemble",
-        horizon=1,
+        horizon=horizon,
         target="next_return",
     )
 
@@ -907,7 +913,7 @@ def backtest(ticker: str, model: str, cost_bps: float, config: str):
     import numpy as np
     from evaluation.results_store import FileResultsStore
     from strategy.backtest import Backtester
-    from strategy.cost_models.fixed_bps import FixedBpsCostModel
+    from strategy.cost_models.proportional import ProportionalCostModel
 
     store = FileResultsStore(Path("results"))
     records = store.list_experiments(ticker=ticker.upper(), model=model)
@@ -922,8 +928,9 @@ def backtest(ticker: str, model: str, cost_bps: float, config: str):
     y_pred = preds["y_pred"].values.astype(np.float32)
     dates = pd.DatetimeIndex(preds["date"])
 
-    cost_model = FixedBpsCostModel(bps=cost_bps)
-    bt = Backtester(y_true=y_true, y_pred=y_pred, dates=dates, cost_model=cost_model)
+    cost_model = ProportionalCostModel(bps=cost_bps)
+    bt = Backtester(y_true=y_true, y_pred=y_pred, dates=dates, cost_model=cost_model,
+                    horizon=latest.horizon)
     result = bt.run()
 
     out = latest.path / "equity_curve.csv"
@@ -936,6 +943,195 @@ def backtest(ticker: str, model: str, cost_bps: float, config: str):
     click.echo(f"  Net Max Drawdown:   {result.net_max_drawdown:.4f}")
     click.echo(f"  Turnover Rate:      {result.turnover_rate:.4f}")
     click.echo(f"  Equity curve saved to: {out}")
+
+
+# ── v3: cross-sectional strategy research ─────────────────────────────────────
+
+def _yesterday() -> str:
+    from datetime import date, timedelta
+    return str(date.today() - timedelta(days=1))
+
+
+def _parse_params(items: tuple[str, ...]) -> dict:
+    """--param key=value pairs; values parsed as YAML (numbers, bools, lists)."""
+    out = {}
+    for item in items:
+        if "=" not in item:
+            raise click.BadParameter(f"expected key=value, got '{item}'")
+        k, v = item.split("=", 1)
+        out[k.strip()] = yaml.safe_load(v)
+    return out
+
+
+def _load_panels(universes: set[str], start: str, end: str | None, refresh: bool) -> dict:
+    from data import get_universe
+    panels = {}
+    for u in sorted(universes | {"spy"}):
+        click.echo(f"  loading universe {u} ...")
+        panels[u] = get_universe(u, start=start, end=end, refresh=refresh)
+    return panels
+
+
+@cli.group()
+def alpha():
+    """Strategy research: backtest stock strategies under an honest protocol."""
+
+
+@alpha.command("list")
+def alpha_list():
+    """List registered strategies."""
+    from strategy.library import list_strategies
+    for name, cls in list_strategies().items():
+        click.echo(f"  {name:<20} [{cls.default_universe:<11}] {cls.description}")
+        click.echo(f"  {'':<20}  {cls.reference}")
+
+
+@alpha.command("backtest")
+@click.option("--strategy", "strategy_name", required=True)
+@click.option("--param", "params", multiple=True, help="Strategy parameter key=value (repeatable).")
+@click.option("--universe", default=None, help="Override the strategy's default universe.")
+@click.option("--cost-bps", default=None, type=float, help="One-way cost; default from suite config.")
+@click.option("--config", default="configs/alpha/suite.yaml", show_default=True, type=click.Path(exists=True))
+@click.option("--refresh-data", is_flag=True, default=False)
+def alpha_backtest(strategy_name, params, universe, cost_bps, config, refresh_data):
+    """Backtest one strategy and print development / holdout / full statistics."""
+    import warnings
+    warnings.filterwarnings("ignore")
+    from data import load_ff_factors  # noqa: F401
+    from evaluation.alpha_store import FileAlphaResultsStore
+    from experiments.providers import get_signal_provider
+    from strategy.library import get_strategy
+    from strategy.research import ConfigSpec, SuiteConfig, SuiteRunner
+
+    cfg = SuiteConfig.from_dict(yaml.safe_load(Path(config).read_text()))
+    cls = get_strategy(strategy_name)
+    spec = ConfigSpec(strategy_name, _parse_params(params), "", universe or cls.default_universe)
+    spec.label = cls(**spec.params).label()
+    panels = _load_panels({spec.universe}, cfg.start, cfg.end or _yesterday(), refresh_data)
+    providers = {r: get_signal_provider(r) for r in cls.requires}
+    runner = SuiteRunner(cfg, panels, FileAlphaResultsStore(), providers=providers)
+    sig, out, _ = runner.backtest(spec, bps=cost_bps)
+    live = out.gross_exposure[out.gross_exposure > 1e-9]
+    summ = runner.summarize(out.returns.loc[live.index[0]:], out)
+    click.echo(f"\n  {spec.label} on {spec.universe}   diagnostics: {sig.diagnostics}")
+    keys = ["start", "end", "cagr", "ann_vol", "sharpe", "sharpe_ci95_lo", "sharpe_ci95_hi", "max_drawdown",
+            "beta", "alpha_ann", "alpha_t", "annual_turnover", "psr_0"]
+    click.echo(f"  {'':<16}" + "".join(f"{p:>14}" for p in summ))
+    for k in keys:
+        vals = []
+        for p in summ:
+            v = summ[p].get(k)
+            vals.append(f"{v:>14.3f}" if isinstance(v, float) else f"{str(v):>14}")
+        click.echo(f"  {k:<16}" + "".join(vals))
+
+
+@alpha.command("sweep")
+@click.option("--config", default="configs/alpha/suite.yaml", show_default=True, type=click.Path(exists=True))
+@click.option("--suite-id", default=None, help="Defaults to a timestamp.")
+@click.option("--no-sensitivity", is_flag=True, default=False, help="Skip the parameter grids.")
+@click.option("--refresh-data", is_flag=True, default=False, help="Re-download prices first.")
+@click.option("--report/--no-report", default=True, show_default=True)
+@click.option("--report-tag", default="", help="Report file suffix, e.g. _v4 -> RESULTS_v4.md.")
+@click.option("--highlight", default=None, help="Comma-separated configs for the equity-curve chart.")
+def alpha_sweep(config, suite_id, no_sensitivity, refresh_data, report, report_tag, highlight):
+    """Run every config in the suite, then (by default) write docs/research/RESULTS.md."""
+    import warnings
+    from datetime import datetime
+    warnings.filterwarnings("ignore")
+    logging.getLogger().setLevel(logging.WARNING)
+    from data import load_ff_factors
+    from evaluation.alpha_store import FileAlphaResultsStore
+    from experiments.providers import get_signal_provider
+    from strategy.library import get_strategy
+    from strategy.research import ConfigSpec, SuiteConfig, SuiteRunner
+
+    raw = yaml.safe_load(Path(config).read_text())
+    cfg = SuiteConfig.from_dict(raw)
+    if no_sensitivity:
+        cfg.sensitivity = False
+    cfg.end = cfg.end or _yesterday()
+    specs = [ConfigSpec.parse(d) for d in cfg.configs]
+    panels = _load_panels({s.universe for s in specs}, cfg.start, cfg.end, refresh_data)
+    requires = {r for s in specs for r in get_strategy(s.strategy).requires}
+    providers = {r: get_signal_provider(r) for r in requires}
+    factors = load_ff_factors(refresh=refresh_data)
+    store = FileAlphaResultsStore()
+    suite_id = suite_id or datetime.now().strftime("suite_%Y%m%d_%H%M%S")
+    click.echo(f"\nRunning suite {suite_id}: {len(specs)} configs, holdout from {cfg.holdout_start}")
+    summary = SuiteRunner(cfg, panels, store, providers=providers, factors=factors).run(suite_id)
+
+    click.echo(f"\n  {'strategy':<28}{'dev SR':>8}{'hold SR':>9}{'hold MDD':>10}{'DSR dev':>9}")
+    for label, r in sorted(summary["results"].items(),
+                           key=lambda kv: -(kv[1]["summary"].get("holdout", {}).get("sharpe") or -9)):
+        d, h = r["summary"].get("dev", {}), r["summary"].get("holdout", {})
+        fmt = lambda v, f="{:.2f}": f.format(v) if isinstance(v, float) else "–"  # noqa: E731
+        click.echo(f"  {label:<28}{fmt(d.get('sharpe')):>8}{fmt(h.get('sharpe')):>9}"
+                   f"{fmt(h.get('max_drawdown'), '{:.0%}'):>10}{fmt(r.get('dsr_dev')):>9}")
+    click.echo(f"\n  Blend components (dev-period rule): {summary['blend_components']}")
+    if report:
+        from evaluation.alpha_report import build_report
+        path = build_report(store, Path("docs/research"), suite_id, tag=report_tag,
+                            highlight=[h.strip() for h in highlight.split(",")] if highlight else None)
+        click.echo(f"  Report: {path}")
+
+
+@alpha.command("report")
+@click.option("--suite-id", default=None, help="Defaults to the latest suite.")
+@click.option("--out", default="docs/research", show_default=True, type=click.Path())
+@click.option("--highlight", default=None, help="Comma-separated configs for the equity-curve chart.")
+@click.option("--tag", default="", help="Report file suffix, e.g. _v4 -> RESULTS_v4.md.")
+def alpha_report(suite_id, out, highlight, tag):
+    """Regenerate RESULTS.md and figures from a stored suite."""
+    from evaluation.alpha_report import build_report
+    from evaluation.alpha_store import FileAlphaResultsStore
+    path = build_report(FileAlphaResultsStore(), Path(out), suite_id,
+                        highlight=[h.strip() for h in highlight.split(",")] if highlight else None, tag=tag)
+    click.echo(f"Report written to {path}")
+
+
+@alpha.command("signals")
+@click.option("--strategy", "strategy_name", required=True)
+@click.option("--param", "params", multiple=True, help="Strategy parameter key=value (repeatable).")
+@click.option("--capital", default=10_000.0, show_default=True, type=float)
+@click.option("--refresh-data/--cached-data", default=True, show_default=True,
+              help="Re-download prices so the signal uses the latest close.")
+def alpha_signals(strategy_name, params, capital, refresh_data):
+    """Print today's target portfolio for a strategy (paper trading; places no orders)."""
+    import warnings
+    warnings.filterwarnings("ignore")
+    import pandas as pd
+    from experiments.providers import get_signal_provider
+    from strategy.library import get_strategy
+
+    cls = get_strategy(strategy_name)
+    strat = cls(**_parse_params(params))
+    panels = _load_panels({cls.default_universe}, "2000-01-01", None, refresh_data)
+    panel = panels[cls.default_universe]
+    inputs = {"execution_lag": 0}
+    for req in cls.requires:
+        scores, _ = get_signal_provider(req)(panel, execution_lag=1)
+        inputs[req] = scores
+    sig = strat.generate(panel, inputs)
+    rows = sig.targets.dropna(how="all")
+    if rows.empty:
+        click.echo("Strategy produced no targets.")
+        return
+    as_of = rows.index[-1]
+    w = rows.iloc[-1].fillna(0.0)
+    w = w[w.abs() > 1e-6].sort_values(ascending=False)
+    px = panel.close.ffill().iloc[-1]
+    book = pd.DataFrame({"weight": w, "price": px.reindex(w.index)})
+    book["dollars"] = book["weight"] * capital
+    book["shares"] = (book["dollars"] / book["price"]).round(2)
+    out_dir = Path("results/alpha/signals")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{strat.label()}_{panel.close.index[-1].date()}.csv"
+    book.to_csv(out)
+    click.echo(f"\n  {strat.label()} — latest rebalance decided at close of {as_of.date()} "
+               f"(data through {panel.close.index[-1].date()})")
+    click.echo(f"  Cash / T-bills: {1 - w.sum():.1%}   Gross exposure: {w.abs().sum():.1%}")
+    click.echo(book.round(3).to_string())
+    click.echo(f"\n  Saved to {out}. Research output, not investment advice; no orders were placed.")
 
 
 if __name__ == "__main__":

@@ -40,6 +40,9 @@ Every extensible category uses a decorator-based registry. Adding a new instance
 - Metrics: `_METRIC_FNS` dict with `task` metadata — extend as needed
 - Allocation strategies: `@register_allocator("name")` — add in v2
 - Cost models: `@register_cost_model("name")` — add in v2
+- Strategies (v3): `@register_strategy("name")` in `strategy/library/` — must pass `tests/test_strategies.py::test_no_lookahead`
+- Universes (v3): `@register_universe("name")` in `data/universe.py`
+- Signal providers (v3): `@register_signal_provider("name")` in `experiments/cross_sectional.py` (ML scores a strategy `requires`)
 
 ### Strict dependency DAG
 No layer may import from a layer above it or from a sibling layer:

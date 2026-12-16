@@ -39,3 +39,8 @@ optuna>=3.0
 
 # Parquet support for FRED cache
 pyarrow>=14.0
+
+# Strategy research (v3)
+matplotlib>=3.8
+tabulate>=0.9
+lxml>=5.0

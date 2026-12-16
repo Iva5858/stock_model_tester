@@ -1,0 +1,250 @@
+"""Build the strategy-suite report (markdown tables + PNG figures).
+
+Reads only through ``AlphaResultsStore``. The narrative conclusions live in
+``docs/research/FINDINGS.md`` (written by a person); this file regenerates
+the numbers behind them so they can be re-checked after every run.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import plots
+from .alpha_store import AlphaResultsStore
+
+
+def _f(v, fmt="{:.2f}", na="–"):
+    if v is None:
+        return na
+    try:
+        if not np.isfinite(v):
+            return na
+    except TypeError:
+        return str(v)
+    return fmt.format(v)
+
+
+def breakeven_bps(curve: dict) -> float:
+    """One-way cost at which the full-period Sharpe crosses zero (linear interp)."""
+    pts = sorted((float(k), v["full"]) for k, v in curve.items() if v.get("full") is not None)
+    if not pts:
+        return float("nan")
+    if pts[0][1] <= 0:
+        return 0.0
+    for (b0, s0), (b1, s1) in zip(pts, pts[1:]):
+        if s0 > 0 >= s1:
+            return b0 + (b1 - b0) * s0 / (s0 - s1)
+    return float("inf")
+
+
+def verdict(v: dict, bench_hold: dict) -> tuple[str, str]:
+    """Apply the pre-registered pass criteria (PREREGISTRATION_v4.md)."""
+    h = v["summary"].get("holdout", {})
+    cat = v.get("category")
+    sr, b_sr = h.get("sharpe"), bench_hold.get("sharpe")
+    if sr is None:
+        return "no data", ""
+    if cat == "long_only":
+        a = (v.get("vs_equal_weight") or {}).get("holdout", {})
+        t = a.get("alpha_t")
+        ok = (t is not None and t >= 2.0) and sr > b_sr
+        why = f"alpha vs equal-weight t = {_f(t, '{:.1f}')} (need ≥ 2.0); Sharpe {sr:.2f} vs SPY {b_sr:.2f}"
+    elif cat == "market_neutral":
+        psr = h.get("psr_0")
+        ok = sr >= 0.5 and (psr or 0) >= 0.95
+        why = f"Sharpe {sr:.2f} (need ≥ 0.50); PSR {_f(psr)} (need ≥ 0.95)"
+    elif cat == "timing":
+        mdd, b_mdd = h.get("max_drawdown"), bench_hold.get("max_drawdown")
+        ok = sr > b_sr and mdd >= b_mdd
+        why = f"Sharpe {sr:.2f} vs SPY {b_sr:.2f}; max DD {mdd:.0%} vs SPY {b_mdd:.0%}"
+    else:
+        return "reference", ""
+    if not ok:
+        return "FAIL", why
+    dsr = v.get("dsr_dev")
+    return ("PASS — established" if (dsr or 0) >= 0.5 else "PASS — promising, not established"), \
+        why + f"; DSR(dev) {_f(dsr)}"
+
+
+def preregistered_verdicts(res: dict, bench: str) -> list[str]:
+    bh = res[bench]["summary"]["holdout"]
+    L = ["## Pre-registered verdicts\n",
+         "Criteria fixed in [PREREGISTRATION_v4.md](PREREGISTRATION_v4.md) before any v4 result was seen.\n",
+         "| Strategy | Category | Verdict | Holdout evidence |", "|---|---|---|---|"]
+    for k, v in res.items():
+        if not v.get("category"):
+            continue
+        verdict_s, why = verdict(v, bh)
+        L.append(f"| {k} | {v['category']} | **{verdict_s}** | {why} |")
+    L.append("")
+    return L
+
+
+def build_report(store: AlphaResultsStore, out_dir: Path, suite_id: str | None = None,
+                 highlight: list[str] | None = None, tag: str = "") -> Path:
+    """Write ``RESULTS{tag}.md`` and ``figures{tag}/`` (tag e.g. "_v4")."""
+    suite = store.load_suite(suite_id)
+    sid = suite["suite_id"]
+    res = suite["results"]
+    proto = suite["protocol"]
+    bench = proto["benchmark"]
+    fig_dir = out_dir / f"figures{tag}"
+    fig_dir.mkdir(parents=True, exist_ok=True)
+
+    nets = {}
+    for label in res:
+        try:
+            nets[label] = store.load_returns(sid, label)["net"]
+        except FileNotFoundError:
+            pass
+
+    # ── figures ────────────────────────────────────────────────────────────
+    highlight = [h for h in (highlight or []) if h in nets]
+    if not highlight:
+        ranked = sorted((k for k in res if k != bench),
+                        key=lambda k: res[k]["summary"].get("full", {}).get("sharpe") or -9, reverse=True)
+        highlight = ranked[:4]
+    curves = {k: nets[k] for k in highlight}
+    curves["SPY buy & hold"] = nets[bench]
+    plots.equity_curves(curves, proto["holdout_start"], fig_dir / "equity_curves.png")
+    plots.drawdowns(curves, fig_dir / "drawdowns.png")
+
+    dvh = pd.DataFrame({k: {"dev_sharpe": v["summary"].get("dev", {}).get("sharpe"),
+                            "holdout_sharpe": v["summary"].get("holdout", {}).get("sharpe")}
+                        for k, v in res.items()}).T.astype(float)
+    plots.dev_vs_holdout(dvh, bench, fig_dir / "dev_vs_holdout.png")
+
+    for period in ("holdout", "full"):
+        ci = pd.DataFrame({k: {"sharpe": v["summary"].get(period, {}).get("sharpe"),
+                               "lo": v["summary"].get(period, {}).get("sharpe_ci95_lo"),
+                               "hi": v["summary"].get(period, {}).get("sharpe_ci95_hi")}
+                           for k, v in res.items()}).T.astype(float)
+        plots.sharpe_intervals(ci, res[bench]["summary"][period]["sharpe"],
+                               fig_dir / f"sharpe_ci_{period}.png",
+                               "holdout period" if period == "holdout" else "full period")
+
+    be = pd.Series({k: breakeven_bps(v["cost_curve"]) for k, v in res.items() if v.get("cost_curve")
+                    and k != bench})
+    assumed = pd.Series({k: res[k].get("cost_bps") for k in be.index}, dtype=float)
+    plots.breakeven_costs(be, fig_dir / "breakeven_costs.png", assumed)
+
+    ic_label = next((k for k, v in res.items() if v["strategy"] == "ml_ranker"), None)
+    if ic_label:
+        ic = store.load_extra(sid, ic_label, "ml_scores_monthly_rank_ic")
+        if ic is not None and len(ic):
+            plots.monthly_ic(ic.iloc[:, 0], fig_dir / "ml_monthly_ic.png")
+
+    hold = pd.DataFrame({k: v.loc[proto["holdout_start"]:] for k, v in nets.items()})
+    plots.correlation_heatmap(hold, fig_dir / "correlations_holdout.png",
+                              "Correlation of daily returns, holdout period")
+
+    # ── markdown ───────────────────────────────────────────────────────────
+    L = []
+    L.append(f"# Strategy suite results — `{sid}`\n")
+    L.append("_Auto-generated by `python run.py alpha report`. Numbers only; interpretation is in "
+             "[FINDINGS.md](FINDINGS.md)._\n")
+    L.append("## Protocol\n")
+    L.append(f"- Development period: start → **{proto['dev_end']}**; holdout: **{proto['holdout_start']}** → end "
+             "(never used for any choice).")
+    L.append(f"- Execution lag: **{proto['execution_lag']} day** (signal at close *t*, trade at close *t+1*).")
+    L.append(f"- One-way costs (bps): {proto['cost_bps']}; short borrow {proto['borrow_bps']} bps/yr; leverage "
+             f"financed at T-bill + {proto['financing_spread_bps']} bps; cash earns the 13-week T-bill.")
+    L.append(f"- Trials counted for the Deflated Sharpe Ratio: **{suite['n_trials_dev']}** "
+             "(every config + every sensitivity-grid point); best development Sharpe expected from luck "
+             f"alone: **{_f(suite.get('expected_max_sharpe_by_luck_ann'))}**.")
+    L.append(f"- Blend rule: {proto['blend']} → components: **{', '.join(suite['blend_components']) or 'none'}**.\n")
+
+    def table(period: str) -> list[str]:
+        rows = ["| Strategy | Universe | CAGR | Vol | Sharpe [95% CI] | Max DD | Beta | Alpha (t) | Turnover/yr | PSR>0 |",
+                "|---|---|---:|---:|---|---:|---:|---:|---:|---:|"]
+        order = sorted(res, key=lambda k: res[k]["summary"].get(period, {}).get("sharpe") or -9, reverse=True)
+        for k in order:
+            s = dict(res[k]["summary"].get(period, {}))
+            if not s:
+                continue
+            if k == bench:  # alpha of the benchmark against itself is not meaningful
+                s["alpha_ann"] = s["alpha_t"] = None
+            rows.append(
+                f"| {'**' + k + '**' if k == bench else k} | {res[k]['universe']} | {_f(s.get('cagr'), '{:.1%}')} | "
+                f"{_f(s.get('ann_vol'), '{:.1%}')} | {_f(s.get('sharpe'))} [{_f(s.get('sharpe_ci95_lo'))}, "
+                f"{_f(s.get('sharpe_ci95_hi'))}] | {_f(s.get('max_drawdown'), '{:.0%}')} | {_f(s.get('beta'))} | "
+                f"{_f(s.get('alpha_ann'), '{:.1%}')} ({_f(s.get('alpha_t'), '{:.1f}')}) | "
+                f"{_f(s.get('annual_turnover'), '{:.1f}x')} | {_f(s.get('psr_0'))} |")
+        return rows
+
+    for period, title in (("holdout", "Holdout period (out of sample)"), ("dev", "Development period"),
+                          ("full", "Full period")):
+        L.append(f"## {title}\n")
+        span = res[bench]["summary"][period]
+        L.append(f"_{span['start']} → {span['end']}. Sharpe is on excess returns over T-bills; alpha and beta "
+                 "are vs SPY with Newey-West t-stats; turnover is one-way._\n")
+        L += table(period)
+        L.append("")
+
+    if any(v.get("category") for v in res.values()):
+        L += preregistered_verdicts(res, bench)
+
+    L.append("## Multiple testing\n")
+    L.append("Deflated Sharpe Ratio = probability that the true Sharpe exceeds the best Sharpe expected from "
+             "pure luck across all trials (Bailey & López de Prado 2014). > 0.95 is the usual bar.\n")
+    L.append("| Strategy | Dev Sharpe | DSR (dev) | Holdout Sharpe | DSR (holdout) |")
+    L.append("|---|---:|---:|---:|---:|")
+    for k in sorted(res, key=lambda k: res[k].get("dsr_dev") or 0, reverse=True):
+        v = res[k]
+        L.append(f"| {k} | {_f(v['summary'].get('dev', {}).get('sharpe'))} | {_f(v.get('dsr_dev'))} | "
+                 f"{_f(v['summary'].get('holdout', {}).get('sharpe'))} | {_f(v.get('dsr_holdout'))} |")
+    L.append("")
+
+    L.append("## Factor attribution (full period)\n")
+    L.append("Daily excess returns regressed on Fama-French 5 factors + momentum, Newey-West t-stats. Alpha that "
+             "survives here is not explained by known factor exposures.\n")
+    L.append("| Strategy | Alpha/yr (t) | Mkt | SMB | HML | RMW | CMA | Mom | R² |")
+    L.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for k, v in res.items():
+        a = v.get("attribution") or {}
+        if not a:
+            continue
+        L.append(f"| {k} | {_f(a.get('alpha_ann'), '{:.1%}')} ({_f(a.get('alpha_t'), '{:.1f}')}) | "
+                 + " | ".join(_f(a.get(f'beta_{c}')) for c in ["Mkt-RF", "SMB", "HML", "RMW", "CMA", "Mom"])
+                 + f" | {_f(a.get('r2'))} |")
+    L.append("")
+
+    L.append("## Cost sensitivity\n")
+    grid = proto["cost_grid"]
+    L.append("Full-period Sharpe as the one-way cost per trade rises (bps). Break-even = cost where Sharpe hits 0.\n")
+    L.append("| Strategy | " + " | ".join(f"{b} bps" for b in grid) + " | Break-even |")
+    L.append("|---|" + "---:|" * (len(grid) + 1))
+    for k in be.sort_values(ascending=False).index:
+        cc = res[k]["cost_curve"]
+        L.append(f"| {k} | " + " | ".join(_f(cc[str(b)]["full"]) for b in grid) + f" | {_f(be[k], '{:.0f}')} |")
+    L.append("")
+
+    if suite.get("sensitivity"):
+        L.append("## Parameter sensitivity (development period only)\n")
+        L.append("A real effect should hold across nearby parameters, not just at one lucky setting.\n")
+        for strat, rows in suite["sensitivity"].items():
+            if not rows:
+                continue
+            df = pd.DataFrame(rows)
+            L.append(f"**{strat}** — dev Sharpe range {df.dev_sharpe.min():.2f} to {df.dev_sharpe.max():.2f} "
+                     f"(median {df.dev_sharpe.median():.2f}, {len(df)} settings)\n")
+            L.append(df.to_markdown(index=False, floatfmt=".2f"))
+            L.append("")
+
+    L.append("## Figures\n")
+    for f in ["equity_curves", "drawdowns", "dev_vs_holdout", "sharpe_ci_holdout", "sharpe_ci_full",
+              "breakeven_costs", "ml_monthly_ic", "correlations_holdout"]:
+        if (fig_dir / f"{f}.png").exists():
+            L.append(f"![{f}](figures{tag}/{f}.png)\n")
+
+    L.append("## Strategy definitions\n")
+    L.append("| Strategy | What it does | Source |")
+    L.append("|---|---|---|")
+    for k, v in res.items():
+        L.append(f"| {k} | {v.get('description', '')} | {v.get('reference', '')} |")
+
+    path = out_dir / f"RESULTS{tag}.md"
+    path.write_text("\n".join(L) + "\n")
+    return path

@@ -1,0 +1,48 @@
+# Strategy research suite. The protocol below was fixed before results were
+# examined; change it only with a note in docs/research/FINDINGS.md.
+start: "2000-01-01"
+end: null                 # null = through yesterday's close
+dev_end: "2017-12-31"     # parameter grids are explored on data up to here only
+holdout_start: "2018-01-01"
+execution_lag: 1          # signal at close t, trade at close t+1
+cost_bps:                 # one-way, per unit of traded notional
+  sp500: 5.0              # large-cap stocks: spread + impact + slippage, conservative for small accounts
+  sector_etfs: 2.0
+  spy: 2.0
+borrow_bps: 50.0          # annual fee on short notional (general collateral is ~25-30)
+financing_spread_bps: 100.0
+cost_grid: [0, 2, 5, 10, 20, 40]
+benchmark: buy_hold
+sensitivity: true
+blend:
+  min_dev_psr: 0.95       # development-period P(Sharpe > 0) at least 95%
+  beat_benchmark: true    # and development Sharpe above SPY's
+  exclude: [buy_hold, equal_weight]
+
+configs:
+  # Benchmarks
+  - {strategy: buy_hold}
+  - {strategy: equal_weight}
+  # SPY market timing (no survivorship bias)
+  - {strategy: trend_sma}
+  - {strategy: vol_target}
+  - {strategy: trend_vol}
+  - {strategy: turn_of_month}
+  - {strategy: overnight}
+  # Sector ETFs (no survivorship bias)
+  - {strategy: sector_momentum}
+  - {strategy: sector_trend}
+  # S&P 500 stocks, long-only
+  - {strategy: momentum}
+  - {strategy: residual_momentum}
+  - {strategy: high_52w}
+  - {strategy: low_vol}
+  - {strategy: momentum_lowvol}
+  - {strategy: ml_ranker}
+  # S&P 500 stocks, market-neutral long-short
+  - {strategy: momentum, params: {long_short: true}, label: momentum_ls}
+  - {strategy: low_vol, params: {long_short: true}, label: low_vol_ls}
+  - {strategy: ml_ranker, params: {long_short: true}, label: ml_ranker_ls}
+  - {strategy: managed_momentum}
+  - {strategy: st_reversal}
+  - {strategy: pca_stat_arb}

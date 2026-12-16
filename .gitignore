@@ -13,3 +13,5 @@ graphify-out/
 .claude/
 TESTING_ADVANCED.md
 strategy_recommendation.yaml
+data/cache/prices/
+data/cache/sec/

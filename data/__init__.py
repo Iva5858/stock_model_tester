@@ -8,3 +8,5 @@ def get_loader(name: str) -> BaseLoader:
     """Return an instantiated loader by name (backward-compatible entry point)."""
     cls = get_loader_class(name)
     return cls()
+from .panel import PricePanel, load_ohlcv, load_risk_free, load_ff_factors  # noqa: F401
+from .universe import get_universe, list_universes, register_universe  # noqa: F401
