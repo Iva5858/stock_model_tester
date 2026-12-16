@@ -116,4 +116,8 @@ Following the owner's question about the 2018+ window, the report adds a calenda
 
 ## Deviations
 
-(none yet)
+- **210 `rd_broad`:** the repository's `_book` holds cash when fewer than 5 / quantile names have a score, so 25 for a quintile book, not the 50 quoted in the common protocol (that figure is the decile case). The rule is "use `_book`", so the 25 stands. With real data it changes only the March–May 2010 rebalances (development period), when 25–49 eligible members had R&D > 0; the holdout is unaffected.
+- **211 `gross_profitability`:** read literally, firms with neither `GrossProfit` nor both `Revenues` and `CostOfRevenue` (most banks, insurers, utilities and REITs) have no score and are not ranked. Coverage is about 57–64% of eligible member-days from 2012. No other inputs or filters were added.
+- **212 `asset_growth`:** "Assets (previous fiscal year's 10-K)" is read as the v9 Δ construction (`prev_assets`). That is the point-in-time state of the fiscal year about one year (±40 days) before the latest 10-K's, as last reported by that year's 10-K or 10-K/A. It is *not* the prior-year comparative inside the latest 10-K, which v4's `asset_growth` falls back to. Latest assets must be reported, with no sign condition; previous assets must be > 0. The first XBRL 10-K has no predecessor, so the frame starts in 2011, and the book is in cash until 2011-03.
+- **213 `low_accruals`:** Assets > 0 is required as the denominator (not stated; the same as every v9 ratio). The fields are the v4/v9 ones: NetIncomeLoss, else NetIncomeLossAvailableToCommonStockholdersBasic; NetCashProvidedByUsedInOperatingActivities, else its ContinuingOperations variant.
+- **211–213:** "bottom decile" is built as the top decile of the negated score through `_book`. All three frames are held under the v9 rule: no carry-over from older filings, usable from the session after the filing date, dropped after 18 months.

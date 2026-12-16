@@ -18,7 +18,10 @@ A third provider, ``accounting`` (pre-registration v9, section C, trials
 2016), ``fscore`` (Piotroski 2000 F-score), ``rd_to_mcap`` (R&D / market
 cap, Chan, Lakonishok & Sougiannis 2001) and passes ``book_to_market``
 through. It reads its own cache (``load_accounting``), so the frames above
-are untouched.
+are untouched. Pre-registration v10, section B (trials 211–213), adds
+``gp_to_assets`` (Novy-Marx 2013), ``asset_growth`` (vs the previous fiscal
+year's 10-K, Cooper, Gulen & Schill 2008) and ``accruals`` (Sloan 1996) to
+the same provider, under the same no-carry-over rule.
 
 Point-in-time rule: a filing's values are usable from the first trading
 session strictly *after* its EDGAR ``filed`` date, forward-filled until the
@@ -215,6 +218,8 @@ def ml_scores_fund(panel, execution_lag: int = 1, refresh: bool = False,
 # ── v9 section C: deeper accounting (trials 197-199) ──────────────────────────
 
 ACCOUNTING_SIGNALS = ("cbop", "fscore", "rd_to_mcap")
+# v10 section B (trials 211-213): plain per-filing ratios, no market cap.
+ACCOUNTING_V10_SIGNALS = ("gp_to_assets", "asset_growth", "accruals")
 ACCOUNTING_PREV_FIELDS = (*PREV_FIELDS, "net_income", "gross_profit", "receivables", "inventory", "payables",
                           "assets_current", "liabilities_current", "lt_debt")
 # The eight F-score points that come from the 10-K itself; the ninth (share
@@ -241,8 +246,14 @@ def accounting_features(pit: pd.DataFrame) -> pd.DataFrame:
     state). CbOP = (operating income + R&D − ΔAR − Δinventory + ΔAP) / assets,
     with a missing R&D or Δ term counted as 0 and operating income and assets
     required. An F-score point whose inputs are missing scores 0.
+
+    v10 section B: ``gp_to_assets`` = gross profit / assets; ``asset_growth``
+    = assets / previous fiscal year's 10-K assets − 1; ``accruals`` = (net
+    income − CFO) / assets. Every input is required (no zero fill), and every
+    denominator must be > 0.
     """
-    cols = ["filed", "shares_now_basis", "cbop", "rd", *FSCORE_FILING_POINTS, "fscore_filing"]
+    cols = ["filed", "shares_now_basis", "cbop", "rd", *FSCORE_FILING_POINTS, "fscore_filing",
+            *ACCOUNTING_V10_SIGNALS]
     if pit.empty:
         return pd.DataFrame(columns=cols)
     g = lambda name: _col(pit, name)  # noqa: E731
@@ -283,6 +294,9 @@ def accounting_features(pit: pd.DataFrame) -> pd.DataFrame:
         "cbop": _ratio(num, assets),
         "rd": g("rd"),
         **{k: v.astype(float) for k, v in points.items()},
+        "gp_to_assets": _ratio(g("gross_profit"), assets),
+        "asset_growth": _ratio(assets, prev_assets) - 1.0,
+        "accruals": _ratio(g("net_income") - g("cfo"), assets),
     })
     out["fscore_filing"] = out[list(FSCORE_FILING_POINTS)].sum(axis=1)
     return out[cols]
@@ -296,9 +310,11 @@ def build_accounting_frames(dates: pd.DatetimeIndex, columns, records: pd.DataFr
 
     ``fscore`` = the eight 10-K points + 1 if the v4 ``share_issuance`` value
     is <= 0 (0 if missing); NaN where no fresh 10-K exists. ``rd_to_mcap`` is
-    NaN unless R&D > 0.
+    NaN unless R&D > 0. The v10 frames (``ACCOUNTING_V10_SIGNALS``) are the
+    per-filing ratios of ``accounting_features`` held daily.
     """
-    frames = {f: pd.DataFrame(np.nan, index=dates, columns=list(columns)) for f in ACCOUNTING_SIGNALS}
+    frames = {f: pd.DataFrame(np.nan, index=dates, columns=list(columns))
+              for f in (*ACCOUNTING_SIGNALS, *ACCOUNTING_V10_SIGNALS)}
     if records.empty:
         return frames
     issuance = share_issuance.reindex(index=dates, columns=list(columns))
@@ -312,7 +328,8 @@ def build_accounting_frames(dates: pd.DatetimeIndex, columns, records: pd.DataFr
             pit = pit.assign(shares_now_basis=pit["shares"].to_numpy(dtype=float) * s_cur.to_numpy())
         feats = accounting_features(pit)
         cu = close_unadj[t] if t in close_unadj.columns else None
-        daily = _daily_state(dates, feats, adj_close[t], cu, ("cbop", "rd", "fscore_filing"), max_stale_months,
+        daily = _daily_state(dates, feats, adj_close[t], cu,
+                             ("cbop", "rd", "fscore_filing", *ACCOUNTING_V10_SIGNALS), max_stale_months,
                              carry_missing=False)
         if daily is None:
             continue
@@ -321,14 +338,17 @@ def build_accounting_frames(dates: pd.DatetimeIndex, columns, records: pd.DataFr
         frames["fscore"][t] = (daily["fscore_filing"] + issue_point).to_numpy(dtype=float)
         rd = daily["rd"].where(daily["rd"] > 0)
         frames["rd_to_mcap"][t] = _ratio(rd, daily["mcap"])
+        for k in ACCOUNTING_V10_SIGNALS:
+            frames[k][t] = daily[k].to_numpy(dtype=float)
     return frames
 
 
 @register_signal_provider("accounting")
 def accounting(panel, execution_lag: int = 1, refresh: bool = False,
                **kw) -> tuple[dict[str, pd.DataFrame], dict]:
-    """v9 section C frames (``cbop``, ``fscore``, ``rd_to_mcap``) plus the v4
-    ``book_to_market`` frame, all date x ticker and point in time."""
+    """v9 section C frames (``cbop``, ``fscore``, ``rd_to_mcap``), the v10
+    section B frames (``gp_to_assets``, ``asset_growth``, ``accruals``) and the
+    v4 ``book_to_market`` frame, all date x ticker and point in time."""
     fund, _ = fundamentals(panel, execution_lag=execution_lag, refresh=refresh)
     c = panel.close
     tickers = [t for t in c.columns if t != "SPY"]
@@ -342,6 +362,6 @@ def accounting(panel, execution_lag: int = 1, refresh: bool = False,
     valid = eligible_universe(panel)
     n_valid = valid.groupby(valid.index.year).sum().sum(axis=1).replace(0, np.nan)
     diag = {f"{k}_coverage_by_year": (frames[k].notna() & valid).groupby(valid.index.year).sum().sum(axis=1)
-            / n_valid for k in ACCOUNTING_SIGNALS}
+            / n_valid for k in (*ACCOUNTING_SIGNALS, *ACCOUNTING_V10_SIGNALS)}
     diag["tickers_with_filings"] = float(records["ticker"].nunique()) if not records.empty else 0.0
     return frames, diag
