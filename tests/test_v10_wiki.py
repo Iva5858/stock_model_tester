@@ -93,6 +93,17 @@ def test_name_similarity():
     assert wa.name_similarity("EXXON MOBIL CORP", "ExxonMobil") == 1.0
     assert wa.name_similarity("Dow Inc.", "Dow Chemical Company") == 0.8
     assert wa.name_similarity("Citigroup", "Chrysler") == 0.0
+    assert wa.name_similarity("AMD", "Advanced Micro Devices") == 0.6       # acronym
+    assert wa.name_similarity("O'Reilly Auto Parts", "O'Reilly Automotive") < wa.MIN_SIMILARITY
+    assert wa.raw_overlap("American Airlines Group", "American Airlines Group Inc.") > \
+        wa.raw_overlap("American Airlines", "American Airlines Group Inc.")
+
+
+def test_candidate_similarity_priority_and_ticker_title():
+    names = ["HP Inc.", "HEWLETT PACKARD CO"]
+    assert wa.candidate_similarity("HP Inc.", "HPQ", names)[0] > \
+        wa.candidate_similarity("Hewlett-Packard", "HPQ", names)[0]
+    assert wa.candidate_similarity("FICO", "FICO", ["Fair Isaac"])[0] == 0.6
 
 
 def _cands(rows):
@@ -107,14 +118,20 @@ def test_choose_articles_picks_name_match_and_drops_doubtful():
         {"ticker": "RE", "article": "Reused Ticker Corp"},                 # wrong company: dropped
         {"ticker": "NONAME", "article": "Something"},                      # no reference name
         {"ticker": "TIE", "article": "Acme Widgets"}, {"ticker": "TIE", "article": "Acme Gadgets"},
+        {"ticker": "AAL", "article": "American Airlines"},
+        {"ticker": "AAL", "article": "American Airlines Group"},
+        {"ticker": "HPQ", "article": "Hewlett-Packard"}, {"ticker": "HPQ", "article": "HP Inc."},
     ])
     names = {"C": ["Citigroup"], "DOW": ["Dow Inc."], "RE": ["Everest Group"],
-             "TIE": ["Acme"]}
+             "TIE": ["Acme"], "AAL": ["American Airlines Group Inc.", "AMERICAN AIRLINES INC"],
+             "HPQ": ["HP Inc.", "HEWLETT PACKARD CO"]}
     m = wa.choose_articles(cands, names).set_index("ticker")["article"]
     assert m["C"] == "Citigroup"
     assert m["DOW"] == "Dow Inc."
     assert "RE" not in m and "NONAME" not in m
     assert "TIE" not in m                                  # unbreakable tie -> dropped, not guessed
+    assert m["AAL"] == "American Airlines Group"           # raw-word tie-break
+    assert m["HPQ"] == "HP Inc."                           # primary (snapshot) name wins
 
 
 def test_choose_articles_prefers_current_listing_on_tie():

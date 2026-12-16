@@ -116,7 +116,16 @@ def title_from_url(url: str) -> str:
 def _fold(s: str) -> str:
     s = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower()
     s = re.sub(r"\(.*?\)", " ", s)          # "(Class A)", "(company)"
-    return s.replace("&", " and ")
+    return s.replace("'", "").replace("&", " and ")
+
+
+def raw_overlap(a: str, b: str) -> float:
+    """Jaccard overlap of all words, legal suffixes included (a tie-breaker:
+    ``American Airlines Group Inc.`` is closer to ``American Airlines Group``
+    than to ``American Airlines``)."""
+    ta = {t for t in re.split(r"[^a-z0-9]+", _fold(a)) if t}
+    tb = {t for t in re.split(r"[^a-z0-9]+", _fold(b)) if t}
+    return len(ta & tb) / len(ta | tb) if ta and tb else 0.0
 
 
 def name_tokens(name: str) -> set[str]:
@@ -130,18 +139,38 @@ def compact(name: str) -> str:
     return "".join(t for t in words if t not in _STOP)
 
 
+def initials(name: str) -> str:
+    """First letters of the words of a name, legal suffixes dropped: ``Advanced Micro Devices`` -> ``amd``."""
+    words = [t for t in re.split(r"[^a-z0-9]+", _fold(name).replace(" and ", " ")) if t]
+    return "".join(t[0] for t in words if t not in _STOP)
+
+
 def name_similarity(a: str, b: str) -> float:
     """1.0 for equal compact names, 0.8 when one contains the other (at least
-    3 letters each), else the Jaccard overlap of significant tokens."""
+    3 letters each), 0.6 when one is the acronym of the other (``AMD`` for
+    Advanced Micro Devices), else the Jaccard overlap of significant tokens."""
     ca, cb = compact(a), compact(b)
     if ca and ca == cb:
         return 1.0
     if len(ca) >= 3 and len(cb) >= 3 and (ca in cb or cb in ca):
         return 0.8
     ta, tb = name_tokens(a), name_tokens(b)
-    if not ta or not tb:
-        return 0.0
-    return len(ta & tb) / len(ta | tb)
+    jac = len(ta & tb) / len(ta | tb) if ta and tb else 0.0
+    ia, ib = initials(a), initials(b)
+    if (len(ca) >= 2 and ca == ib and len(tb) >= 2) or (len(cb) >= 2 and cb == ia and len(ta) >= 2):
+        return max(jac, 0.6)
+    return jac
+
+
+def candidate_similarity(article: str, ticker: str, names: list[str]) -> tuple[float, str]:
+    """Best similarity of ``article`` to a ticker's reference names, which are
+    in priority order (each later name costs 0.01, so the primary name wins
+    ties); an article whose compact title is the ticker itself scores 0.6."""
+    best = max(((name_similarity(article, n) - 0.01 * i, n) for i, n in enumerate(names)),
+               key=lambda x: x[0])
+    if compact(article) == ticker.lower().replace("-", "") and best[0] < 0.6:
+        best = (0.6, ticker)
+    return best
 
 
 def parse_sparql(payload: dict, source: str) -> pd.DataFrame:
@@ -164,9 +193,9 @@ def choose_articles(cands: pd.DataFrame, ref_names: dict[str, list[str]],
                     min_similarity: float = MIN_SIMILARITY) -> pd.DataFrame:
     """One article per ticker from the Wikidata candidates, or none.
 
-    Each candidate's similarity is the best ``name_similarity`` between its
-    article title and the ticker's reference names. The best candidate is
-    kept if it reaches ``min_similarity``; ties go to a listing without an
+    Each candidate's similarity is ``candidate_similarity`` of its article
+    title to the ticker's reference names (priority ordered). The best one is
+    kept if it reaches ``min_similarity``. Equal similarities are split by ``raw_overlap`` with the matched name, then by a listing without an
     end date, then the qualifier source. A tie between different articles
     that this cannot break is dropped as doubtful, as is a ticker without
     any reference name.
@@ -177,19 +206,20 @@ def choose_articles(cands: pd.DataFrame, ref_names: dict[str, list[str]],
         if not names:
             continue
         g = g.copy()
-        best = [max(((name_similarity(a, n), n) for n in names), key=lambda x: x[0])
-                for a in g["article"]]
+        best = [candidate_similarity(a, t, names) for a in g["article"]]
         g["similarity"] = [b[0] for b in best]
         g["ref_name"] = [b[1] for b in best]
-        g["current"] = g["end"].isna()
+        g["raw"] = [raw_overlap(a, b[1]) for a, b in zip(g["article"], best)]
+        g["current"] = g["end"].isna().groupby(g["article"]).transform("max")
         g["is_q"] = g["source"].eq("wikidata_qualifier")
         g = g[g["similarity"] >= min_similarity]
         if g.empty:
             continue
-        g = g.sort_values(["similarity", "current", "is_q", "article"],
-                          ascending=[False, False, False, True])
+        g = g.sort_values(["similarity", "raw", "current", "is_q", "article"],
+                          ascending=[False, False, False, False, True])
         top = g.iloc[0]
-        rivals = g[(g["similarity"] == top["similarity"]) & (g["current"] == top["current"])
+        rivals = g[(g["similarity"] == top["similarity"]) & (g["raw"] == top["raw"])
+                   & (g["current"] == top["current"])
                    & (g["is_q"] == top["is_q"]) & (g["article"] != top["article"])]
         if len(rivals):
             logger.info("wiki mapping: %s ambiguous (%s vs %s), dropped", t, top["article"],
@@ -266,24 +296,40 @@ def universe_tickers() -> set[str]:
 
 
 def reference_names(sec_dir: Path | str = SEC_FILINGS_DIR) -> dict[str, list[str]]:
-    """ticker -> company names: today's snapshot name, plus current and former
-    EDGAR names of every CIK the ticker was matched to in the filings cache."""
+    """ticker -> company names in priority order: today's snapshot name, then
+    the EDGAR names (current, then former, newest first) of every CIK the
+    filings cache matched to the ticker, CIKs with the most filings during
+    the ticker's S&P 500 membership first (the member, not a later reuser)."""
     names: dict[str, list[str]] = {}
+
+    def add(t, n):
+        lst = names.setdefault(t, [])
+        if n and n not in lst:
+            lst.append(str(n))
+
     snap = pd.read_csv(latest_snapshot())
     for t, n in zip(snap["ticker"], snap["name"]):
-        names.setdefault(normalize_ticker(t), []).append(str(n))
+        add(normalize_ticker(t), n)
     sec_dir = Path(sec_dir)
     fa = sec_dir / "filings_all.parquet"
-    if fa.exists():
-        pairs = pd.read_parquet(fa, columns=["ticker", "cik"]).drop_duplicates()
-        for t, cik in zip(pairs["ticker"], pairs["cik"]):
-            p = sec_dir / "json" / f"CIK{int(cik):010d}.json"
-            if not p.exists():
-                continue
-            d = json.loads(p.read_text())
-            cand = [d.get("name")] + [f.get("name") for f in d.get("formerNames") or []]
-            lst = names.setdefault(normalize_ticker(t), [])
-            lst.extend(n for n in cand if n and n not in lst)
+    if not fa.exists():
+        return names
+    f = pd.read_parquet(fa, columns=["ticker", "cik", "filingDate"])
+    f["filingDate"] = pd.to_datetime(f["filingDate"])
+    iv = pit_membership_intervals()
+    iv["end"] = iv["end"].fillna(pd.Timestamp("2100-01-01"))
+    m = f.merge(iv, on="ticker", how="left")
+    m["inside"] = (m["filingDate"] >= m["start"]) & (m["filingDate"] < m["end"])
+    rank = (m.groupby(["ticker", "cik"])["inside"].sum().rename("n").reset_index()
+            .sort_values(["ticker", "n", "cik"], ascending=[True, False, True]))
+    for t, cik in zip(rank["ticker"], rank["cik"]):
+        p = sec_dir / "json" / f"CIK{int(cik):010d}.json"
+        if not p.exists():
+            continue
+        d = json.loads(p.read_text())
+        former = sorted(d.get("formerNames") or [], key=lambda x: str(x.get("to", "")), reverse=True)
+        for n in [d.get("name")] + [x.get("name") for x in former]:
+            add(normalize_ticker(t), n)
     return names
 
 
@@ -341,7 +387,8 @@ def search_fallback(names: list[str], min_similarity: float = MIN_SIMILARITY) ->
                                     "format": "json"}) or {}).get("entities", {}).get(item, {})
     if not is_company_entity(ent):
         return None
-    sim, ref = max(((name_similarity(title, n), n) for n in names), key=lambda x: x[0])
+    sim, ref = max(((name_similarity(title, n) - 0.01 * i, n) for i, n in enumerate(names)),
+                   key=lambda x: x[0])
     if sim < min_similarity:
         return None
     return {"article": title, "item": item, "source": "search", "similarity": sim, "ref_name": ref}
@@ -374,7 +421,8 @@ def build_mapping(tickers: list[str] | None = None, refresh: bool = False,
     mapping = choose_articles(cands, names)
     missing = [t for t in tickers if t not in set(mapping["ticker"])]
     fallback = []
-    for t in missing:
+    for i, t in enumerate(missing, 1):
+        logger.info("wiki search fallback %d/%d: %s", i, len(missing), t)
         hit = search_fallback(names.get(t, []))
         if hit:
             fallback.append({"ticker": t, **hit})
