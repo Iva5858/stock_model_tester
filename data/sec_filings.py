@@ -1,5 +1,6 @@
-"""SEC EDGAR 8-K item 2.02 ("Results of Operations and Financial Condition")
-filings for the S&P 500 snapshot tickers.
+"""SEC EDGAR filing metadata: 8-K item 2.02 ("Results of Operations and
+Financial Condition") events, and every filing's form, items, acceptance
+time and size (``load_filings``, used by the v9 filing-event providers).
 
 Source: the EDGAR company submissions API
 (``https://data.sec.gov/submissions/CIK##########.json`` plus the older
@@ -10,11 +11,16 @@ Everything is cached under ``data/cache/sec/filings/``:
   * ``company_tickers.json``          the ticker map
   * ``json/<CIK>.json`` / ``json/<page>.json``  raw submissions pages
   * ``earnings_8k.parquet``           parsed events, one row per filing
+  * ``filings_all.parquet``           every filing's metadata (``load_filings``)
 
 Caveats (point in time)
 -----------------------
 * The ticker map is today's; a company whose CIK changed (re-incorporation,
   spin-off successor) only has the filings of its current CIK.
+* A delisted company is matched only if its ticker is still in the map
+  (a reused ticker would match the new owner's CIK).
+* Before about 2002 EDGAR stores no acceptance time, only the filing date
+  at 00:00 Eastern; callers must treat that as "time unknown".
 * ``acceptanceDateTime`` is UTC (trailing "Z"; checked: Apple's 16:30 ET
   releases show 20:30Z in summer and 21:30Z in winter). The parsed column
   ``accepted_et`` is converted to naive America/New_York time.
@@ -93,7 +99,8 @@ def ticker_to_cik(refresh: bool = False, cache_dir: Path = CACHE_DIR) -> dict[st
 
 
 def _columns_to_frame(block: dict) -> pd.DataFrame:
-    keys = ["accessionNumber", "filingDate", "acceptanceDateTime", "form", "items"]
+    keys = ["accessionNumber", "filingDate", "reportDate", "acceptanceDateTime", "form", "items",
+            "size"]
     if not block or "form" not in block:
         return pd.DataFrame(columns=keys)
     return pd.DataFrame({k: block.get(k, [None] * len(block["form"])) for k in keys})
@@ -177,3 +184,73 @@ def load_earnings_filings(tickers: list[str] | None = None, refresh: bool = Fals
     df.attrs["unmatched"] = unmatched
     return df
 
+
+
+# ── every filing's metadata (v9 filing-event signals) ───────────────────────
+
+FILINGS_COLUMNS = ["ticker", "cik", "form", "items", "accessionNumber", "filingDate", "reportDate",
+                   "accepted_et", "size"]
+
+
+def filings_frame(df: pd.DataFrame) -> pd.DataFrame:
+    """Typed metadata of one company's raw submissions rows."""
+    out = pd.DataFrame({
+        "cik": df["cik"].astype(int),
+        "form": df["form"].astype(str),
+        "items": df["items"].fillna("").astype(str),
+        "accessionNumber": df["accessionNumber"].astype(str),
+        "filingDate": pd.to_datetime(df["filingDate"], errors="coerce"),
+        "reportDate": pd.to_datetime(df["reportDate"].replace("", None), errors="coerce"),
+        "accepted_et": parse_acceptance(df["acceptanceDateTime"]),
+        "size": pd.to_numeric(df["size"], errors="coerce"),
+    })
+    return out.drop_duplicates("accessionNumber").reset_index(drop=True)
+
+
+def load_filings(tickers: list[str] | None = None, forms: tuple[str, ...] | list[str] | None = None,
+                 refresh: bool = False, cache_dir: Path | str = CACHE_DIR) -> pd.DataFrame:
+    """Every EDGAR filing of ``tickers`` (default: S&P 500 snapshot), one row each.
+
+    Columns: ticker, cik, form, items (comma-separated 8-K items), accessionNumber,
+    filingDate, reportDate, accepted_et (naive Eastern), size (bytes of the whole
+    submission). ``forms`` filters the form types (exact match). The parsed rows of
+    all forms are cached in ``filings_all.parquet``; tickers not yet in the cache are
+    added from the cached submissions JSON (downloading only missing pages).
+    Unmatched tickers are listed in ``df.attrs["unmatched"]``.
+    """
+    cache_dir = Path(cache_dir)
+    tickers = list(tickers) if tickers is not None else snapshot_tickers()
+    out_path, meta_path = cache_dir / "filings_all.parquet", cache_dir / "filings_all_meta.json"
+    cached, done, unmatched = pd.DataFrame(columns=FILINGS_COLUMNS), set(), []
+    if out_path.exists() and meta_path.exists() and not refresh:
+        cached = pd.read_parquet(out_path)
+        meta = json.loads(meta_path.read_text())
+        done, unmatched = set(meta["done"]), list(meta["unmatched"])
+    missing = [t for t in dict.fromkeys(tickers) if t not in done and t not in unmatched]
+    if missing:
+        cmap = ticker_to_cik(refresh=refresh, cache_dir=cache_dir)
+        frames = [cached] if len(cached) else []
+        for i, t in enumerate(missing):
+            cik = cmap.get(t.upper()) or cmap.get(t.upper().replace("-", ""))
+            if cik is None:
+                unmatched.append(t)
+                continue
+            if i % 50 == 0:
+                logger.info("EDGAR filings %d/%d (%s)", i, len(missing), t)
+            f = filings_frame(company_filings(cik, refresh=refresh, cache_dir=cache_dir))
+            f.insert(0, "ticker", t)
+            frames.append(f)
+            done.add(t)
+        cached = pd.concat(frames, ignore_index=True)[FILINGS_COLUMNS] if frames else cached
+        cached = cached.sort_values(["ticker", "accepted_et"], kind="stable").reset_index(drop=True)
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cached.to_parquet(out_path)
+        meta_path.write_text(json.dumps({"done": sorted(done), "unmatched": sorted(set(unmatched))}))
+        if unmatched:
+            logger.warning("No CIK for %d tickers: %s", len(unmatched), sorted(set(unmatched)))
+    df = cached[cached["ticker"].isin(tickers)]
+    if forms is not None:
+        df = df[df["form"].isin(list(forms))]
+    df = df.reset_index(drop=True)
+    df.attrs["unmatched"] = sorted(t for t in set(unmatched) if t in set(tickers))
+    return df
