@@ -1,14 +1,36 @@
-# Stock Market Prediction & Evaluation Framework
+# Equity Strategy Research Platform
 
-A Python framework for registering, running, and comparing stock return prediction models. Supports 24 algorithms across 7 families, multi-horizon forecasting (1/5/21 days), classification and regression targets, walk-forward cross-validation, SHAP feature importance, macroeconomic feature enrichment (FRED), automated strategy optimization, portfolio construction, and realistic backtesting with transaction costs.
+A Python research platform for testing stock-market strategies **honestly**: 21 published equity strategies, a walk-forward machine-learning stock ranker, and 24 single-stock forecasting models, all run through one protocol. That protocol includes realistic trading costs, a one-day execution lag, an untouched holdout period, survivorship-bias measurement and multiple-testing correction.
 
-**v2 architecture:** Registry-everywhere, strict dependency DAG, versioned result schema, `ResultsStore` interface. Every extensible category (loaders, transforms, models, metrics, allocators, cost models) uses the same `@register_*` decorator pattern — adding a new component never requires changes to existing code.
+**What it found (2018–2026 holdout, net of costs):** no strategy beat buy-and-hold SPY's Sharpe ratio by a statistically meaningful margin. Volatility targeting matched SPY's risk-adjusted return with **−20% max drawdown instead of −34%**. The ML ranker's predictive signal is real (monthly rank IC t = 3.2) but has **decayed by ~75% since 2006–11**. Full write-up: **[docs/research/FINDINGS.md](docs/research/FINDINGS.md)**; all tables: [docs/research/RESULTS.md](docs/research/RESULTS.md).
+
+![Equity curves](docs/research/figures/equity_curves.png)
 
 ---
 
 ## Results
 
-Best challenger model per ticker under **expanding-window walk-forward OOS evaluation**, backtested with a sign-based long/short strategy and **10bps realistic transaction costs** (`strategy backtest --cost-bps 10`), horizon = 1 day, 2006/2012–2023:
+### Strategy suite (v3): holdout 2018-01 → 2026-12, out of sample
+
+| Strategy | Idea (source) | Sharpe [95% CI] | CAGR | Max DD | Beta |
+|---|---|---|---:|---:|---:|
+| **SPY buy & hold** | benchmark | 0.59 [0.03, 1.23] | 12.9% | −34% | 1.00 |
+| `sector_momentum` | top-3 sector ETFs by 12-1 return (Moskowitz & Grinblatt 1999) | 0.66 [0.13, 1.27] | 14.4% | −32% | 0.90 |
+| `ml_ranker` | LightGBM cross-sectional stock ranker (Gu, Kelly & Xiu 2020) | 0.59 [−0.01, 1.21] | 15.2% | −43% | 1.11 |
+| `vol_target` | constant-volatility SPY (Moreira & Muir 2017) | 0.57 [−0.03, 1.20] | 10.1% | **−20%** | 0.68 |
+| `blend` | inverse-vol mix of rule-selected strategies | 0.52 [−0.04, 1.17] | 9.5% | −31% | 0.70 |
+| `trend_vol` | 200-day trend filter × vol target | 0.46 [−0.17, 1.13] | 7.5% | **−18%** | 0.39 |
+| `pca_stat_arb` | eigenportfolio residual mean reversion (Avellaneda & Lee 2010) | −0.74 | −1.4% | −20% | 0.04 |
+
+Lessons from the full suite ([FINDINGS.md](docs/research/FINDINGS.md)):
+- **Risk control survives out of sample; return enhancement mostly doesn't.**
+- **Survivorship bias, measured:** naive equal-weighting of today's S&P 500 members shows a fake Fama-French alpha of 2.5%/yr (t = 3.8). Any long-only stock result has to clear that bar.
+- **Costs kill fast strategies:** PCA stat-arb has a 0.89 *gross* Sharpe but breaks even at 4 bps one-way; the overnight anomaly breaks even at 1 bp.
+- **Multiple testing:** with 156 variants tried, the best Sharpe expected from luck alone is about 1.1, and nothing clears it (Deflated Sharpe Ratio, Bailey & López de Prado 2014).
+
+### Single-stock forecasting (v1/v2)
+
+Best challenger model per ticker under **expanding-window walk-forward OOS evaluation**, backtested with a sign-based long/short strategy and 10bps transaction costs, horizon = 1 day, 2006/2012–2023:
 
 | Ticker | Model   | OOS R² vs. historical mean | Directional accuracy | Rank IC | Gross Sharpe | Net Sharpe (10bps) | Net max drawdown | Buy & hold Sharpe (same window) |
 |--------|---------|----------------------------|-----------------------|---------|--------------|---------------------|-------------------|----------------------------------|
@@ -16,20 +38,23 @@ Best challenger model per ticker under **expanding-window walk-forward OOS evalu
 | MSFT   | XGBoost | **-0.131**                 | 49.7%                 | 0.007   | 0.20         | **-0.13**           | -76.1%            | 0.74                             |
 | TSLA   | XGBoost | **-0.263**                 | 50.2%                 | 0.000   | 0.11         | **-0.04**           | -89.6%            | 1.04                             |
 
-*Reproduce: `python run.py strategy backtest --ticker <TICKER> --model XGBoost --cost-bps 10` after `python run.py run-all --ticker <TICKER>`. Raw metrics/equity-curve artifacts backing this table are checked in at [`docs/headline_results/`](docs/headline_results/) since `results/` is gitignored.*
+*Artifacts: [`docs/headline_results/`](docs/headline_results/). These used the v2 per-sign-flip cost model; `strategy backtest` now charges costs proportional to traded notional, which makes these net figures slightly worse.*
 
-**Reading these honestly:** none of the 20 models in this suite beat the prevailing historical-mean baseline OOS on any of the three tickers (all OOS R² < 0), and cost-adjusted Sharpe is negative for all three once realistic transaction costs are applied — well below simple buy-and-hold over the same window. This is not a bug; it is the expected result. [Goyal & Welch (2008)](AI_Instructions/research/fpaper_2.pdf) is the canonical finding that most predictors fail to beat the prevailing mean out-of-sample at this frequency, and this framework's `strategy optimize` command is designed to surface that honestly rather than hide it — `--criterion` defaults to **OOS R²**, not raw Sharpe.
+None of the 20 single-stock models beat the prevailing historical-mean baseline OOS (all OOS R² < 0), the canonical Goyal & Welch (2008) result. That is why v3 moved to **cross-sectional** prediction, ranking stocks against each other, where relative forecasts cancel out market noise.
 
-That default matters: this project's own `strategy optimize` originally defaulted to selecting the highest raw-Sharpe experiment with no drawdown or CV-rigor check, and it picked an AAPL/XGBoost holdout run with **Sharpe 1.51** — which looks like a headline number until you check its max drawdown: **-99.99%**, effectively total capital loss, an artifact of a single train/test split with no walk-forward validation. Switching the selection criterion to OOS R² eliminates that false positive; every ticker now honestly recommends the `HistoricalMean` baseline because nothing beats it. The value here isn't a magic alpha signal — it's a pipeline that catches the Sharpe-without-drawdown-context trap instead of shipping it.
+**The "Sharpe 1.51 / drawdown −99.99%" bug.** An earlier version reported an AAPL 21-day-horizon XGBoost run with Sharpe 1.51 and max drawdown −99.99%. Both were artifacts of overlapping returns. Each daily row held a 21-day forward return, so compounding every row counted each price move ~21 times, and annualising with √252 inflated the Sharpe by √21. Horizon-aware metrics now score non-overlapping returns: the same predictions give **Sharpe 0.32, max drawdown −43%**. A regression test guards it (`tests/test_strategies.py::test_overlapping_horizon_metrics_not_inflated`).
 
 ---
 
 ## Setup
 
 ```bash
-source .env/bin/activate
-pip install -r requirements.txt
+uv venv .venv --python 3.12        # or: python3.12 -m venv .venv
+source .venv/bin/activate
+uv pip install -r requirements.txt  # or: pip install -r requirements.txt
 ```
+
+The first `alpha` command downloads ~27 years of daily prices for the S&P 500, sector ETFs and SPY (about 1 minute). It also fetches the T-bill rate and the Fama-French factors, and caches everything under `data/cache/prices/`.
 
 Set your FRED API key to enable macroeconomic features (optional — degrades gracefully if unset):
 
@@ -42,6 +67,15 @@ export FRED_API_KEY=your_key_here
 ## Quick Start
 
 ```bash
+# ── Strategy research (v3) ──
+python run.py alpha list                                  # 21 registered strategies + sources
+python run.py alpha backtest --strategy vol_target        # one strategy: dev / holdout / full stats
+python run.py alpha backtest --strategy momentum --param long_short=true --param quantile=0.2
+python run.py alpha sweep                                 # whole suite + grids + report (~10 min)
+python run.py alpha report                                # regenerate docs/research/RESULTS.md
+python run.py alpha signals --strategy sector_momentum --capital 10000   # today's target book (paper)
+
+# ── Single-stock forecasting (v1/v2) ──
 # Run all models for a single ticker
 python run.py run-all --ticker AAPL --workers 4
 
@@ -81,7 +115,7 @@ python run.py migrate
 | `run-all --ticker AAPL` | Run all configs for one ticker |
 | `run-all --tickers AAPL,TSLA,MSFT` | Run all configs × all tickers in parallel |
 | `run-all --workers 4` | Parallel workers |
-| `ensemble --ticker AAPL` | Equal-weight forecast combination across all models |
+| `ensemble --ticker AAPL [--horizon 1]` | Equal-weight forecast combination across all regression models at one horizon |
 | `report --ticker AAPL` | Generate interactive HTML dashboard |
 | `report --tickers AAPL,TSLA,MSFT` | Multi-ticker reports |
 | `compare --ticker AAPL` | Compare latest run per model |
@@ -103,6 +137,16 @@ python run.py migrate
 | `strategy optimize --tickers AAPL,TSLA,MSFT` | Walk-forward model selection per ticker. Writes `results/<TICKER>/strategy_recommendation.yaml`. |
 | `strategy portfolio --tickers AAPL,TSLA,MSFT --allocator signal_weighted` | Construct portfolio from latest predictions using a registered allocator. |
 | `strategy backtest --ticker AAPL --model XGBoost --cost-bps 10` | Realistic backtest with transaction costs. Saves `equity_curve.csv` with gross/net/benchmark values. |
+
+### v3 — Strategy Research Commands
+
+| Command | Description |
+|---------|-------------|
+| `alpha list` | Registered strategies with default universe, description and paper |
+| `alpha backtest --strategy NAME [--param k=v ...] [--universe U] [--cost-bps B]` | Backtest one strategy; prints development, holdout and full-period statistics |
+| `alpha sweep [--config configs/alpha/suite.yaml] [--suite-id ID] [--no-sensitivity] [--refresh-data]` | Run every config in the suite, the development-period parameter grids, cost sensitivity, Deflated Sharpe and the rule-based blend; writes `results/alpha/<suite_id>/` and the report |
+| `alpha report [--suite-id ID] [--highlight a,b,c]` | Rebuild `docs/research/RESULTS.md` and figures from a stored suite |
+| `alpha signals --strategy NAME [--capital C] [--cached-data]` | Current target weights and share counts, for paper trading. Places no orders |
 
 ### v2 — Maintenance
 
@@ -214,7 +258,7 @@ All classifiers use `task = "classification"` and automatically select classific
 ### Ensemble (1)
 | Name | Description |
 |------|-------------|
-| `Ensemble` | Equal-weight average of all model predictions. Run via `ensemble --ticker AAPL`. Consistently outperforms individual models OOS (rpaper_1, rpaper_2, rpaper_8). |
+| `Ensemble` | Equal-weight average of all regression model predictions at one horizon. Run via `ensemble --ticker AAPL`. The literature finds combinations usually beat individual models OOS (rpaper_1, rpaper_2, rpaper_8). |
 
 > **Note:** PyTorch-based models (LSTM, Transformer, TCN) are disabled due to an OpenMP conflict on macOS ARM. Classes remain in `dl_models.py` and can be re-enabled on a CUDA Linux system.
 
@@ -285,11 +329,13 @@ For classification models, set `target: direction`. The target is `sign(close[t+
 | `mae` | Typical prediction error | Lower | Standard |
 | `r2` | Predictive power | Higher | Standard |
 | `directional_accuracy` | % of days the model correctly called up vs. down | Higher | Standard |
-| `sharpe` | Risk-adjusted return of long/short strategy | Higher | Standard |
+| `sharpe` | Risk-adjusted return of long/short strategy (horizon-aware: non-overlapping returns, annualised by 252/h) | Higher | Standard |
 | `oos_r2` | Improvement in MSE over historical mean (Campbell-Thompson 2008) | Higher | fpaper_2, fpaper_3 |
 | `rank_ic` | Spearman rank correlation between predictions and actuals | Higher | rpaper_5, rpaper_8 |
-| `max_drawdown` | Worst peak-to-trough loss of long/short strategy | Closer to 0 | rpaper_5 |
-| `calmar_ratio` | Annualised return ÷ absolute max drawdown | Higher | rpaper_5 |
+| `max_drawdown` | Worst peak-to-trough loss of long/short strategy (horizon-aware) | Closer to 0 | rpaper_5 |
+| `calmar_ratio` | Annualised return ÷ absolute max drawdown (horizon-aware) | Higher | rpaper_5 |
+
+For horizon h > 1, row *t* of `y_true` is the return from *t* to *t+h*, so adjacent rows overlap. `sharpe`, `max_drawdown` and `calmar_ratio` therefore take `horizon=h`, average over the h non-overlapping sub-series, and annualise with 252/h periods. `compute_metrics(..., horizon=h)` passes the horizon through; the experiment runner does this automatically.
 
 ### Classification Metrics (v2 — auto-selected for `*Classifier` models)
 
@@ -309,7 +355,21 @@ For classification models, set `target: direction`. The target is `sign(close[t+
 | `gross_sharpe` / `net_sharpe` | Sharpe before / after transaction costs |
 | `gross_calmar` / `net_calmar` | Calmar before / after costs |
 | `gross_max_drawdown` / `net_max_drawdown` | Max drawdown before / after costs |
-| `turnover_rate` | Fraction of days with a position sign change |
+| `turnover_rate` | Fraction of rebalance steps that traded |
+
+### Strategy Research Metrics (v3 — `evaluation/performance.py`)
+
+| Metric | Description | Source |
+|--------|-------------|--------|
+| `sharpe`, `sortino` | Annualised, on returns in excess of the 13-week T-bill | Standard |
+| `sharpe_ci95_lo/hi` | 95% stationary-bootstrap interval (mean block 21 days) | Politis & Romano (1994) |
+| `psr_0` | Probabilistic Sharpe Ratio: P(true Sharpe > 0) given length, skew, kurtosis | Bailey & López de Prado (2012) |
+| `dsr_dev`, `dsr_holdout` | Deflated Sharpe Ratio: P(true Sharpe > best expected from N lucky trials) | Bailey & López de Prado (2014) |
+| `alpha_ann`, `alpha_t`, `beta` | Regression on SPY excess returns, Newey-West HAC t-stats | Newey & West (1987) |
+| attribution | Fama-French 5 factors + momentum regression | Fama & French (2015); Carhart (1997) |
+| `cagr`, `ann_vol`, `max_drawdown`, `max_dd_duration_days`, `calmar`, `worst_month` | Return and risk | Standard |
+| `annual_turnover`, `avg_gross_exposure` | One-way traded notional per year; average Σ\|w\| | Standard |
+| cost curve, break-even bps | Sharpe re-computed at 0–40 bps; cost where Sharpe hits zero | — |
 
 ---
 
@@ -340,7 +400,7 @@ Default constraints: `max_position_weight=0.40`, `long_only=false` (short sellin
 
 ### Backtesting
 
-`Backtester` accepts arrays (not file paths). The CLI loads `predictions.csv` and passes arrays in. A trade occurs when `sign(position)` changes. Cost is applied only on trade days.
+`Backtester` accepts arrays (not file paths). The CLI loads `predictions.csv` and passes arrays in. With horizon h > 1 it trades every h-th row, so each position is held for its full horizon. The default `proportional` cost model charges `bps × |Δposition|`, so a flip from long to short costs twice as much as opening a position.
 
 ```bash
 python run.py strategy backtest --ticker AAPL --model XGBoost --cost-bps 10
@@ -396,6 +456,36 @@ Each fold re-fits the scaler on train data only. Predictions are aggregated acro
 
 ---
 
+## Strategy Research Layer (v3)
+
+```
+data/universe.py        @register_universe("sp500" | "sector_etfs" | "spy") -> PricePanel (cached parquet)
+experiments/cross_sectional.py   @register_signal_provider("ml_scores")  walk-forward LightGBM ranker
+strategy/library/       @register_strategy(...)  21 strategies -> target weights
+strategy/engine.py      run_backtest(targets, returns, rf, EngineConfig)  drift, costs, borrow, cash yield, lag
+strategy/research.py    SuiteRunner: dev/holdout split, cost grid, parameter grids, DSR, rule-based blend
+evaluation/performance.py   Sharpe inference (PSR, DSR, bootstrap CI), Newey-West alpha, factor regression
+evaluation/alpha_store.py   AlphaResultsStore interface (FileAlphaResultsStore)
+evaluation/alpha_report.py  RESULTS.md + figures
+```
+
+**Engine conventions.** A target decided with data through the close of day *t* trades at the close of *t + execution_lag* (default 1) and earns from the next day. Weights drift between rebalances, and turnover is measured against the drifted book. Costs are `cost_bps × one-way traded notional`. Shorts pay `borrow_bps`/yr, positive cash earns the T-bill, and leverage pays T-bill + `financing_spread_bps`. Overnight strategies (`session="co"`) round-trip every day.
+
+**Universes and survivorship.** `sp500` uses a dated snapshot of current constituents (`data/universes/`) and admits each stock only from its index "date added". Companies that left the index are missing, which biases long-only results upward. The suite measures this bias through `equal_weight`'s factor alpha. `sector_etfs` and `spy` have no survivorship bias.
+
+**Strategies** (`python run.py alpha list` for details):
+
+| Family | Strategies |
+|---|---|
+| SPY timing | `buy_hold`, `trend_sma`, `vol_target`, `trend_vol`, `turn_of_month`, `overnight` |
+| Sector ETFs | `sector_momentum`, `sector_trend` |
+| Stocks, long-only | `equal_weight`, `momentum`, `residual_momentum`, `high_52w`, `low_vol`, `momentum_lowvol`, `ml_ranker` |
+| Stocks, market-neutral | `managed_momentum`, `st_reversal`, `pca_stat_arb` (+ `long_short=true` variants of the long-only ones) |
+
+**Look-ahead guard.** `tests/test_strategies.py::test_no_lookahead` runs every registered strategy on a full synthetic panel and on the same panel truncated at date *T*, and requires identical weights up to *T*. A new strategy that peeks at future data fails this test.
+
+---
+
 ## Adding New Components
 
 ### New model
@@ -434,6 +524,34 @@ class MyTransform(FeatureTransform):
     def fit_transform(self, df, feat, is_train): ...
 ```
 
+### New strategy
+```python
+from strategy.library.base import BaseStrategy, StrategySignal, register_strategy, rebalance_mask, sparse_targets
+
+@register_strategy("my_strategy")
+class MyStrategy(BaseStrategy):
+    default_universe = "sp500"
+    description = "One line on what it does."
+    reference = "Author (year) 'Title'"
+    defaults = {"lookback": 126}
+    grid = {"lookback": [63, 126, 252]}      # explored on the development period only
+
+    def generate(self, panel, inputs=None) -> StrategySignal:
+        score = panel.close / panel.close.shift(self.params["lookback"]) - 1   # data up to t only
+        weights = ...                                                          # date x ticker
+        return StrategySignal(sparse_targets(weights, rebalance_mask(panel.close.index, "M")))
+```
+Import the module in `strategy/library/__init__.py`, then add `- {strategy: my_strategy}` to `configs/alpha/suite.yaml`. The look-ahead test picks it up automatically.
+
+### New universe
+```python
+from data.universe import register_universe, _build
+
+@register_universe("nasdaq100")
+def nasdaq100(start="2000-01-01", end=None, refresh=False):
+    return _build("nasdaq100", tickers, sectors, start, end, refresh)
+```
+
 ### New allocator
 ```python
 from strategy.allocators.base_allocator import BaseAllocator, register_allocator
@@ -470,9 +588,9 @@ features:
 Strict dependency DAG — no layer imports from a layer above it:
 
 ```
-run.py (CLI — only place all layers converge)
+run.py (CLI — only place all layers converge; loads panels and hands them to strategy/)
     │
-    ├── strategy/      ← reads evaluation/ only; never touches data/ or features/
+    ├── strategy/      ← evaluation/ (+ experiments/); never touches data/ or features/
     ├── experiments/   ← imports data/, features/, models/, evaluation/
     ├── evaluation/    ← pure math; no project imports
     ├── models/        ← pure ML; no project imports
@@ -480,17 +598,17 @@ run.py (CLI — only place all layers converge)
     └── data/          ← no project imports
 ```
 
-The `strategy/` layer reads all experiment results through the `ResultsStore` interface (`FileResultsStore` in v2; swappable to `SQLiteResultsStore` in v3 with no strategy code changes).
+The `strategy/` layer reads all experiment results through the `ResultsStore` interface and writes suite results through `AlphaResultsStore`. Strategies receive price panels by duck typing (`PanelLike` protocol), so they never import `data/`.
 
 ---
 
 ## Running Tests
 
 ```bash
-.env/bin/python -m pytest tests/ -v
+.venv/bin/python -m pytest tests/ -v
 ```
 
-89 tests — all pass.
+136 tests — all pass, offline (synthetic data only).
 
 | Test file | Coverage |
 |-----------|----------|
@@ -503,3 +621,4 @@ The `strategy/` layer reads all experiment results through the `ResultsStore` in
 | `test_registry.py` | Registry completeness + DAG enforcement |
 | `test_classification.py` | Direction target, classification metrics, classifier predict/proba |
 | `test_results_store.py` | v1/v2 path detection, filtering, load_predictions/load_metrics |
+| `test_strategies.py` | No-look-ahead check for every strategy, exposure bounds, engine lag/costs/drift/cash/leverage, PSR/DSR/bootstrap, overlapping-horizon regression |
