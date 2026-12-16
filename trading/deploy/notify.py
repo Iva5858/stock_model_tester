@@ -26,6 +26,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from trading.core.storage import atomic_write_text
+
 log = logging.getLogger("trading")
 
 DISCORD_LIMIT = 1900          # Discord rejects content over 2000 characters
@@ -130,10 +132,7 @@ class Notifier:
     def _store(self, state: dict) -> None:
         if not self.state_file:
             return
-        self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state, indent=1))
-        tmp.replace(self.state_file)
+        atomic_write_text(self.state_file, json.dumps(state, indent=1))
 
     def alert(self, msg: str, today: dt.date | None = None) -> bool:
         """Send an alert unless the same text was already sent today."""

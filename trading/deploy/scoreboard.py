@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from trading.core.storage import atomic_write_text
+
 COLUMNS = ["date", "equity", "capital", "spy_close"]
 MIN_DAYS_FOR_SHARPE = 20
 NOISY_BELOW = 126
@@ -38,9 +40,7 @@ def record_equity(state_dir: str | Path, account: str, date: str, equity: float,
            "spy_close": float(spy_close) if spy_close is not None and math.isfinite(spy_close) else math.nan}
     df = df[df["date"] != str(date)]
     df = pd.concat([df, pd.DataFrame([row])], ignore_index=True).sort_values("date")
-    tmp = p.with_suffix(".tmp")
-    df.to_csv(tmp, index=False)
-    tmp.replace(p)
+    atomic_write_text(p, df.to_csv(index=False))
     return p
 
 

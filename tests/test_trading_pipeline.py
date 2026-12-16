@@ -246,3 +246,15 @@ def test_trader_never_cancels_an_account_with_a_longer_name(setup):
 
 def test_alpaca_symbol_mapping():
     assert AlpacaBroker._to_alpaca("BRK-B") == "BRK.B" and AlpacaBroker._from_alpaca("BF.B") == "BF-B"
+
+
+def test_state_writes_are_atomic(tmp_path):
+    """The simulator's state goes through the atomic writer: the file is complete
+    and no temp file is left behind."""
+    from trading.core.storage import atomic_write_text
+    atomic_write_text(tmp_path / "a" / "x.json", '{"k": 1}')
+    assert (tmp_path / "a" / "x.json").read_text() == '{"k": 1}'
+    b = SimBroker(tmp_path / "s" / "sim.json", starting_cash=123.0)
+    b._save()
+    assert SimBroker(tmp_path / "s" / "sim.json").account().cash == 123.0
+    assert [p.name for p in (tmp_path / "s").iterdir()] == ["sim.json"]

@@ -43,6 +43,7 @@ import pandas as pd
 from trading.core.config import TradingConfig
 from trading.core.orders import OrderCheckError, check_orders, current_weights, plan_orders
 from trading.core.risk import RiskManager
+from trading.core.storage import atomic_write_text
 
 from .broker import BaseBroker
 
@@ -102,9 +103,7 @@ class Trader:
 
     def _save(self) -> None:
         self.state["risk"] = self.risk.to_dict()["state"]
-        tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.state, indent=1, default=str))
-        tmp.replace(self.state_path)            # atomic: never a half-written state file
+        atomic_write_text(self.state_path, json.dumps(self.state, indent=1, default=str))
 
     def kill_switch_on(self) -> bool:
         return Path(self.cfg.checks.kill_switch_file).exists()

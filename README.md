@@ -534,7 +534,7 @@ trading/
   - Stale-data and time-window gates stop late or outdated runs.
   - Fat-finger and turnover guards stop oversized orders.
   - Every phase runs at most once per day.
-- **Records.** Trader state is written atomically, and every decision goes to a JSONL journal. Deposits and withdrawals go to a reserve so they are never read as gains or losses.
+- **Records.** All state files (trader, simulator, notifier, equity history) are written atomically, and every decision goes to a JSONL journal. Deposits and withdrawals go to a reserve so they are never read as gains or losses.
 
 **Research agent and trading at the open** (`trading/deploy/research_agent.py`, strategies `news_regime` and `news_movers`):
 - **The agent.** Twice per trading day it runs Claude Opus 5.5 through headless Claude Code (`claude -p`, the logged-in subscription, web search and fetch only), with a 05:45 ET morning brief and a 13:45 ET midday brief.
