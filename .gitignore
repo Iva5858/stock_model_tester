@@ -15,6 +15,9 @@ TESTING_ADVANCED.md
 strategy_recommendation.yaml
 data/cache/prices/
 data/cache/sec/
+data/cache/finra/
+data/cache/cftc/
+data/cache/macro/
 
 # trading pipeline: runtime state and secrets
 trading/state/
