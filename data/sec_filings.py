@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from pathlib import Path
 
@@ -52,6 +53,7 @@ FORMS = ("8-K", "8-K/A")
 ITEM = "2.02"
 
 _last_request = [0.0]
+_rate_lock = threading.Lock()
 
 
 def _get(url: str, retries: int = 4):
@@ -60,10 +62,11 @@ def _get(url: str, retries: int = 4):
     import requests
 
     for attempt in range(retries):
-        wait = 1.0 / MAX_RPS - (time.monotonic() - _last_request[0])
-        if wait > 0:
-            time.sleep(wait)
-        _last_request[0] = time.monotonic()
+        with _rate_lock:   # thread-safe: callers may fetch from a small thread pool
+            wait = 1.0 / MAX_RPS - (time.monotonic() - _last_request[0])
+            if wait > 0:
+                time.sleep(wait)
+            _last_request[0] = time.monotonic()
         try:
             r = requests.get(url, headers={"User-Agent": USER_AGENT,
                                            "Accept-Encoding": "gzip, deflate"}, timeout=30)
