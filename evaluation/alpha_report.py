@@ -100,8 +100,37 @@ def yearly_vs_benchmark(nets: dict[str, pd.Series], bench: str) -> pd.DataFrame:
     return pd.DataFrame(rows).T.sort_index(axis=1)
 
 
+COVID_CRASH = ("2020-02-19", "2020-04-30")   # SPY peak to the end of the rebound month
+
+
+def sharpe_ann(r: pd.Series, rf: pd.Series | None = None) -> float:
+    """Annualised Sharpe of daily returns, on excess over ``rf`` when given."""
+    r = r.dropna()
+    if rf is not None:
+        r = r - rf.reindex(r.index).fillna(0.0)
+    sd = r.std()
+    return float(r.mean() / sd * np.sqrt(252)) if len(r) > 20 and sd > 0 else float("nan")
+
+
+def recent_and_ex_crash(nets: dict[str, pd.Series], bench: str, holdout_start: str,
+                        rf: pd.Series | None = None, years: int = 3,
+                        crash: tuple[str, str] = COVID_CRASH) -> pd.DataFrame:
+    """Per strategy: holdout Sharpe, holdout Sharpe without the ``crash``
+    window, and the Sharpe over the last ``years`` years (benchmark included
+    as a row). All on the same returns basis, so the columns compare."""
+    end = max(r.dropna().index[-1] for r in nets.values())
+    recent_start = end - pd.DateOffset(years=years)
+    out = {}
+    for k, r in nets.items():
+        h = r.loc[holdout_start:]
+        ex = h[(h.index < crash[0]) | (h.index > crash[1])]
+        out[k] = {"holdout": sharpe_ann(h, rf), "holdout_ex_crash": sharpe_ann(ex, rf),
+                  f"last_{years}y": sharpe_ann(r.loc[recent_start:], rf)}
+    return pd.DataFrame(out).T
+
+
 def build_report(store: AlphaResultsStore, out_dir: Path, suite_id: str | None = None,
-                 highlight: list[str] | None = None, tag: str = "") -> Path:
+                 highlight: list[str] | None = None, tag: str = "", rf: pd.Series | None = None) -> Path:
     """Write ``RESULTS{tag}.md`` and ``figures{tag}/`` (tag e.g. "_v4")."""
     suite = store.load_suite(suite_id)
     sid = suite["suite_id"]
@@ -153,6 +182,9 @@ def build_report(store: AlphaResultsStore, out_dir: Path, suite_id: str | None =
         ic = store.load_extra(sid, ic_label, "ml_scores_monthly_rank_ic")
         if ic is not None and len(ic):
             plots.monthly_ic(ic.iloc[:, 0], fig_dir / "ml_monthly_ic.png")
+
+    plots.rolling_sharpe({k: v for k, v in nets.items() if k != bench}, nets[bench],
+                         fig_dir / "rolling_sharpe_3y.png", holdout_start=proto["holdout_start"])
 
     hold = pd.DataFrame({k: v.loc[proto["holdout_start"]:] for k, v in nets.items()})
     plots.correlation_heatmap(hold, fig_dir / "correlations_holdout.png",
@@ -257,6 +289,25 @@ def build_report(store: AlphaResultsStore, out_dir: Path, suite_id: str | None =
                      + f" | {(dev > 0).sum()}/{len(dev)} | {(ho > 0).sum()}/{len(ho)} |")
         L.append("")
 
+    rc = recent_and_ex_crash(nets, bench, proto["holdout_start"], rf) if bench in nets else pd.DataFrame()
+    if not rc.empty:
+        basis = "excess returns over T-bills" if rf is not None else "total returns (no T-bill series given)"
+        L.append("## Recent performance and the COVID crash\n")
+        L.append(f"Sharpe on {basis}. *Ex-COVID* drops {COVID_CRASH[0]} → {COVID_CRASH[1]} from the holdout "
+                 "(for the strategy and SPY alike); *last 3 years* shows whether an edge is still there. "
+                 "Descriptive only: verdicts use the full holdout. See also "
+                 f"[the rolling 3-year chart](figures{tag}/rolling_sharpe_3y.png).\n")
+        L.append("| Strategy | Holdout | Holdout ex-COVID | Last 3 years | Last 3 years − SPY |")
+        L.append("|---|---:|---:|---:|---:|")
+        spy3 = rc.loc[bench, "last_3y"]
+        for k in rc.sort_values("last_3y", ascending=False).index:
+            row = rc.loc[k]
+            name = f"**{k}**" if k == bench else k
+            diff = "–" if k == bench else _f(row["last_3y"] - spy3, "{:+.2f}")
+            L.append(f"| {name} | {_f(row['holdout'])} | {_f(row['holdout_ex_crash'])} | "
+                     f"{_f(row['last_3y'])} | {diff} |")
+        L.append("")
+
     if suite.get("sensitivity"):
         L.append("## Parameter sensitivity (development period only)\n")
         L.append("A real effect should hold across nearby parameters, not just at one lucky setting.\n")
@@ -271,7 +322,7 @@ def build_report(store: AlphaResultsStore, out_dir: Path, suite_id: str | None =
 
     L.append("## Figures\n")
     for f in ["equity_curves", "drawdowns", "dev_vs_holdout", "sharpe_ci_holdout", "sharpe_ci_full",
-              "breakeven_costs", "ml_monthly_ic", "correlations_holdout"]:
+              "breakeven_costs", "ml_monthly_ic", "correlations_holdout", "rolling_sharpe_3y"]:
         if (fig_dir / f"{f}.png").exists():
             L.append(f"![{f}](figures{tag}/{f}.png)\n")
 

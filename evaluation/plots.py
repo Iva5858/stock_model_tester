@@ -242,3 +242,35 @@ def correlation_heatmap(rets: pd.DataFrame, path: Path, title: str):
         s.set_visible(False)
     fig.colorbar(im, ax=ax, fraction=0.035, pad=0.02).ax.tick_params(labelsize=7, colors=TEXT_2)
     _save(fig, path)
+
+
+def rolling_sharpe(series: dict[str, pd.Series], bench: pd.Series, path: Path, window: int = 756,
+                   holdout_start: str | None = None):
+    """Small multiples: each strategy's rolling ``window``-session Sharpe (on
+    total returns, annualised) against the benchmark's, one panel each."""
+    def roll(r: pd.Series) -> pd.Series:
+        r = r.dropna()
+        m, s = r.rolling(window, min_periods=window).mean(), r.rolling(window, min_periods=window).std()
+        return (m / s * np.sqrt(252)).dropna()
+
+    b = roll(bench)
+    names = list(series)
+    ncol = 3
+    nrow = int(np.ceil(len(names) / ncol))
+    fig, axes = plt.subplots(nrow, ncol, figsize=(11, 2.1 * nrow + 0.8), sharex=True, sharey=True)
+    axes = np.atleast_1d(axes).ravel()
+    for i, ax in enumerate(axes):
+        if i >= len(names):
+            ax.axis("off")
+            continue
+        s = roll(series[names[i]])
+        ax.plot(b.index, b.values, color=NEUTRAL, lw=1.0)
+        ax.plot(s.index, s.values, color=SERIES[0], lw=1.4)
+        ax.axhline(0, color=GRID, lw=0.8)
+        if holdout_start:
+            ax.axvline(pd.Timestamp(holdout_start), color=TEXT_2, lw=0.6, ls=":")
+        _style(ax, "")
+        ax.set_title(names[i], loc="left", fontsize=9, color=TEXT)
+    fig.suptitle(f"Rolling {window // 252}-year Sharpe (blue) vs SPY (grey); dotted line = holdout start",
+                 x=0.01, ha="left", fontsize=11, color=TEXT, fontweight="bold")
+    _save(fig, path)

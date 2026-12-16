@@ -1054,8 +1054,9 @@ def alpha_sweep(config, suite_id, no_sensitivity, refresh_data, report, report_t
     click.echo(f"\n  Blend components (dev-period rule): {summary['blend_components']}")
     if report:
         from evaluation.alpha_report import build_report
+        rf = next((p.rf_daily for p in panels.values() if p.rf_daily is not None), None)
         path = build_report(store, Path("docs/research"), suite_id, tag=report_tag,
-                            highlight=[h.strip() for h in highlight.split(",")] if highlight else None)
+                            highlight=[h.strip() for h in highlight.split(",")] if highlight else None, rf=rf)
         click.echo(f"  Report: {path}")
 
 
@@ -1068,8 +1069,10 @@ def alpha_report(suite_id, out, highlight, tag):
     """Regenerate RESULTS.md and figures from a stored suite."""
     from evaluation.alpha_report import build_report
     from evaluation.alpha_store import FileAlphaResultsStore
+    rf = _load_panels({"spy"}, "2000-01-01", None, False)["spy"].rf_daily   # T-bills, for excess-return Sharpes
     path = build_report(FileAlphaResultsStore(), Path(out), suite_id,
-                        highlight=[h.strip() for h in highlight.split(",")] if highlight else None, tag=tag)
+                        highlight=[h.strip() for h in highlight.split(",")] if highlight else None, tag=tag,
+                        rf=rf)
     click.echo(f"Report written to {path}")
 
 

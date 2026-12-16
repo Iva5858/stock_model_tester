@@ -20,3 +20,17 @@ def test_yearly_vs_benchmark_compounds_each_year_and_skips_inactive_years():
     assert np.isnan(out.loc["s"].get(2020, np.nan))
     n21 = (idx.year == 2021).sum()
     assert np.isclose(out.loc["s", 2021], 1.002 ** n21 - 1.001 ** n21)
+
+
+def test_recent_and_ex_crash_drops_the_crash_window_and_uses_the_last_years():
+    from evaluation.alpha_report import recent_and_ex_crash
+    idx = pd.bdate_range("2018-01-01", "2026-12-31")
+    rng = np.random.default_rng(0)
+    spy = pd.Series(rng.normal(0.0004, 0.01, len(idx)), index=idx)
+    strat = spy.copy()
+    crash = (idx >= "2020-02-19") & (idx <= "2020-04-30")
+    strat[crash] = -0.05                               # only the crash is bad
+    out = recent_and_ex_crash({"SPY": spy, "s": strat}, "SPY", "2018-01-01")
+    assert out.loc["s", "holdout"] < out.loc["s", "holdout_ex_crash"]
+    assert np.isclose(out.loc["s", "holdout_ex_crash"], out.loc["SPY", "holdout_ex_crash"])
+    assert np.isclose(out.loc["s", "last_3y"], out.loc["SPY", "last_3y"])

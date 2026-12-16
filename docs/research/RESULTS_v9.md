@@ -213,6 +213,32 @@ Calendar-year net return minus SPY's, in percentage points (holdout years shown)
 | bab | +17 | -28 | -36 | -31 | +26 | -47 | -23 | -28 | -0 | 7/16 | 2/9 |
 | split_drift | -4 | -5 | -4 | -0 | +0 | +8 | -7 | +11 | -1 | 6/18 | 3/9 |
 
+## Recent performance and the COVID crash
+
+Sharpe on excess returns over T-bills. *Ex-COVID* drops 2020-02-19 → 2020-04-30 from the holdout (for the strategy and SPY alike); *last 3 years* shows whether an edge is still there. Descriptive only: verdicts use the full holdout. See also [the rolling 3-year chart](figures_v9/rolling_sharpe_3y.png).
+
+| Strategy | Holdout | Holdout ex-COVID | Last 3 years | Last 3 years − SPY |
+|---|---:|---:|---:|---:|
+| rd_intensity | 0.81 | 0.94 | 1.03 | +0.35 |
+| **buy_hold** | 0.59 | 0.76 | 0.68 | – |
+| claims_timing | 0.42 | 0.64 | 0.68 | +0.00 |
+| cot_timing | 0.53 | 0.68 | 0.67 | -0.01 |
+| split_drift | 0.54 | 0.72 | 0.65 | -0.03 |
+| momentum | 0.49 | 0.60 | 0.59 | -0.08 |
+| breadth_timing | 0.57 | 0.69 | 0.52 | -0.16 |
+| yield_curve_timing | 0.57 | 0.62 | 0.52 | -0.16 |
+| equal_weight | 0.49 | 0.70 | 0.50 | -0.18 |
+| cash_profitability | 0.59 | 0.70 | 0.47 | -0.20 |
+| long_term_reversal | 0.30 | 0.50 | 0.35 | -0.32 |
+| restatement_short | 0.26 | 0.37 | 0.16 | -0.52 |
+| piotroski | 0.14 | 0.27 | 0.06 | -0.62 |
+| earnings_delay | -0.12 | -0.18 | 0.05 | -0.63 |
+| lunar | 0.33 | 0.38 | -0.06 | -0.74 |
+| late_filer_short | 0.06 | -0.01 | -0.20 | -0.88 |
+| bab | -0.22 | -0.15 | -0.23 | -0.91 |
+| filing_size_change | -0.60 | -0.52 | -1.15 | -1.83 |
+| short_volume | -1.26 | -1.46 | -1.25 | -1.93 |
+
 ## Figures
 
 ![equity_curves](figures_v9/equity_curves.png)
@@ -228,6 +254,8 @@ Calendar-year net return minus SPY's, in percentage points (holdout years shown)
 ![breakeven_costs](figures_v9/breakeven_costs.png)
 
 ![correlations_holdout](figures_v9/correlations_holdout.png)
+
+![rolling_sharpe_3y](figures_v9/rolling_sharpe_3y.png)
 
 ## Strategy definitions
 
