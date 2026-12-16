@@ -2,14 +2,15 @@
 
 Their 2018+ holdout Sharpe was below 0.30 in every tested configuration
 (rule in docs/research/FINDINGS.md section 8). Kept registered so suites
-v3-v5 stay reproducible; hidden from ``alpha list`` unless ``--all``.
+v3-v8 stay reproducible; hidden from ``alpha list`` unless ``--all``.
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from ..base import BaseStrategy, StrategySignal, rebalance_mask, register_strategy, sparse_targets
+from ..base import (BaseStrategy, StrategySignal, eligible, quantile_weights, rebalance_mask, register_strategy,
+                    sparse_targets, without)
 from ..cross_sectional import Momentum, ResidualMomentum, _book
 
 
@@ -103,3 +104,25 @@ class SectorTrend(BaseStrategy):
         mask = rebalance_mask(c.index, p["freq"]) & excess.notna().any(axis=1)
         return StrategySignal(sparse_targets(w, mask),
                               diagnostics={"avg_exposure": float(w[mask].sum(axis=1).mean())})
+
+
+@register_strategy("max_lottery")
+class MaxLottery(BaseStrategy):
+    archived = True
+    description = ("Monthly, dollar neutral (100% long, 100% short): long the bottom decile of MAX (largest "
+                   "daily return over the last 21 sessions), short the top decile, equal weight "
+                   "(pre-registered v8, trial 189).")
+    reference = ("Bali, Cakici & Whitelaw (2011) 'Maxing Out: Stocks as Lotteries and the Cross-Section "
+                 "of Expected Returns', Journal of Financial Economics")
+    defaults = {"window": 21, "quantile": 0.1}
+    grid: dict = {}
+
+    def generate(self, panel, inputs=None) -> StrategySignal:
+        p = self.params
+        mx = panel.returns("cc").rolling(p["window"], min_periods=p["window"]).max()
+        valid = without(eligible(panel)) & mx.notna()
+        # quantile_weights' long-short book is 0.5 / 0.5; the rule is 1.0 / 1.0
+        w = 2.0 * quantile_weights(-mx, valid, quantile=p["quantile"], long_short=True)
+        mask = rebalance_mask(panel.close.index, "M")
+        return StrategySignal(sparse_targets(w, mask),
+                              diagnostics={"avg_names": float((w[mask] != 0).sum(axis=1).mean())})

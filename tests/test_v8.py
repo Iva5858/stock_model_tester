@@ -10,12 +10,14 @@ from pandas.tseries.offsets import CustomBusinessDay
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from strategy.library.calendar_timing import Halloween, OpexWeek, in_halloween_season, in_opex_week  # noqa: E402
-from strategy.library.cross_sectional import EqualWeight, MaxLottery, Momentum, MomentumState  # noqa: E402
+from strategy.library.archive.calendar_timing import Halloween, OpexWeek, in_halloween_season, in_opex_week  # noqa: E402
+from strategy.library.archive.cross_sectional import MaxLottery  # noqa: E402
+from strategy.library.archive.lead_lag import peer_scores  # noqa: E402
+from strategy.library.cross_sectional import EqualWeight, Momentum, MomentumState  # noqa: E402
 from strategy.library.event_calendar import earn_days  # noqa: E402
 from strategy.library.event_premia import FridayDrift, friday_events, most_recent_slots  # noqa: E402
 from strategy.library.fundamentals import magic_formula_picks  # noqa: E402
-from strategy.library.lead_lag import peer_scores, sector_lead_lag_row  # noqa: E402
+from strategy.library.lead_lag import sector_lead_lag_row  # noqa: E402
 from strategy.library.market_timing import NYSECalendar  # noqa: E402
 from tests.test_strategies import make_panel  # noqa: E402
 
