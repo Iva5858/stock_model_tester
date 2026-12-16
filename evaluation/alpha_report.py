@@ -13,6 +13,7 @@ import pandas as pd
 
 from . import plots
 from .alpha_store import AlphaResultsStore
+from .performance import FF6_FACTORS
 
 
 def _f(v, fmt="{:.2f}", na="–"):
@@ -207,7 +208,7 @@ def build_report(store: AlphaResultsStore, out_dir: Path, suite_id: str | None =
         if not a:
             continue
         L.append(f"| {k} | {_f(a.get('alpha_ann'), '{:.1%}')} ({_f(a.get('alpha_t'), '{:.1f}')}) | "
-                 + " | ".join(_f(a.get(f'beta_{c}')) for c in ["Mkt-RF", "SMB", "HML", "RMW", "CMA", "Mom"])
+                 + " | ".join(_f(a.get(f'beta_{c}')) for c in FF6_FACTORS)
                  + f" | {_f(a.get('r2'))} |")
     L.append("")
 
