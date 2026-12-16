@@ -267,7 +267,7 @@ All classifiers use `task = "classification"` and automatically select classific
 | Name | Description |
 |------|-------------|
 | `HMM` | Gaussian Hidden Markov Model (3 regimes by default) |
-| `MarkovSwitching` | Hamilton's Markov-Switching AR(1) |
+| `MarkovSwitching` | Hamilton's Markov-Switching AR(1). Fixed 2026-12-16: it read the wrong fitted parameters, so MarkovSwitching results saved before that date are invalid; rerun them |
 
 ### Ensemble (1)
 | Name | Description |
