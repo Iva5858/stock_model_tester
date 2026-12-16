@@ -59,6 +59,8 @@ class SuiteConfig:
     #: rename strategies' default universes for this suite, e.g. {sp500_pit: sp500}
     #: pins an older suite to the universe its published results used
     universe_alias: dict = field(default_factory=dict)
+    #: the verdict rule: "" = the v4 rule; "scorecard_v11" = scorecard tiers (docs/research/PASS_STANDARD.md)
+    pass_standard: str = ""
 
     @classmethod
     def from_dict(cls, d: dict) -> "SuiteConfig":
@@ -324,7 +326,8 @@ class SuiteRunner:
             "dev_trial_sharpes_ann": [float(x * math.sqrt(252)) for x in own_srs],
             "protocol": {k: getattr(c, k) for k in ("start", "end", "dev_end", "holdout_start",
                                                     "execution_lag", "cost_bps", "borrow_bps",
-                                                    "financing_spread_bps", "cost_grid", "benchmark", "blend")},
+                                                    "financing_spread_bps", "cost_grid", "benchmark", "blend")}
+            | ({"pass_standard": c.pass_standard} if c.pass_standard else {}),
             "n_trials_dev": n_trials,
             "n_trials_this_suite": n_own,
             "results": results,

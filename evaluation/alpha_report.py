@@ -141,6 +141,28 @@ SCORECARD_CHECKS = {
     "luck": "Development Deflated Sharpe ≥ 0.95",
 }
 
+#: The binding pass standard from suite v11 (docs/research/PASS_STANDARD.md).
+PASS_STANDARD = "scorecard_v11"
+WINNER_REQUIRED = ("holdout_rule", "dev", "consistent", "not_one_year", "recent", "ex_crash", "costs")
+PROMISING_REQUIRED = ("holdout_rule", "costs")
+TIERS = {
+    "WINNER": "checks 1–7 all pass and at least one of factors / luck (≥ 8/9)",
+    "PROMISING": "holdout rule and costs pass, ≥ 7/9 in total",
+    "FAIL": "anything else",
+}
+
+
+def scorecard_tier(row) -> str:
+    """Tier of one scorecard row under the v11 standard. A check that could
+    not be computed (NaN) counts as failed."""
+    ok = {c: row.get(c) is True or row.get(c) == 1.0 for c in SCORECARD_CHECKS}
+    n = sum(ok.values())
+    if all(ok[c] for c in WINNER_REQUIRED) and (ok["factors"] or ok["luck"]):
+        return "WINNER"
+    if all(ok[c] for c in PROMISING_REQUIRED) and n >= 7:
+        return "PROMISING"
+    return "FAIL"
+
 
 def _active(r: pd.Series) -> pd.Series:
     r = r.dropna()
@@ -204,20 +226,106 @@ def robustness_scorecard(res: dict, nets: dict[str, pd.Series], bench: str, hold
     out = pd.DataFrame(rows).T
     if not out.empty:
         out["score"] = out[list(SCORECARD_CHECKS)].apply(lambda s: int(np.nansum(s.astype(float))), axis=1)
+        out["tier"] = [scorecard_tier(out.loc[k]) for k in out.index]
     return out
 
 
 def scorecard_lines(sc: pd.DataFrame, res: dict) -> list[str]:
     """Markdown table for a scorecard (✓ pass, ✗ fail, – not computable)."""
     cols = list(SCORECARD_CHECKS)
-    L = ["| Strategy | Category | " + " | ".join(f"{i + 1}" for i in range(len(cols))) + " | Score |",
-         "|---|---|" + ":-:|" * len(cols) + "---:|"]
+    L = ["| Strategy | Category | " + " | ".join(f"{i + 1}" for i in range(len(cols))) + " | Score | Tier |",
+         "|---|---|" + ":-:|" * len(cols) + "---:|---|"]
     mark = {True: "✓", False: "✗"}
     for k in sc.sort_values("score", ascending=False).index:
         L.append(f"| {k} | {res[k].get('category') or ''} | "
-                 + " | ".join(mark.get(sc.loc[k, c], "–") for c in cols) + f" | {sc.loc[k, 'score']}/{len(cols)} |")
+                 + " | ".join(mark.get(sc.loc[k, c], "–") for c in cols) + f" | {sc.loc[k, 'score']}/{len(cols)} | {sc.loc[k, 'tier']} |")
     L.append("")
     L.append("Checks: " + "; ".join(f"**{i + 1}** {SCORECARD_CHECKS[c]}" for i, c in enumerate(cols)) + ".")
+    L.append("")
+    L.append("Tiers ([PASS_STANDARD.md](PASS_STANDARD.md), binding from v11): "
+             + "; ".join(f"**{t}** {d}" for t, d in TIERS.items()) + ". A check that cannot be computed counts as failed.")
+    return L
+
+
+GFC_CRASH = ("2007-10-09", "2009-03-09")   # SPY peak to trough
+DEV_CHECKS = {
+    "D1": "Dev Sharpe ≥ SPY's",
+    "D2": "Rolling 3-year Sharpe ≥ SPY's in ≥ 60% of dev windows",
+    "D3": "Dev Sharpe ≥ SPY's without its best dev year",
+    "D4": "Last 3 dev years (2015–2017): Sharpe ≥ SPY's",
+    "D5": "Dev without the 2008 crash: Sharpe ≥ SPY's",
+    "D6": "Dev Deflated Sharpe ≥ 0.95",
+}
+
+
+def dev_scorecard(res: dict, nets: dict[str, pd.Series], bench: str, holdout_start: str, dev_end: str,
+                  rf: pd.Series | None = None) -> pd.DataFrame:
+    """Checks D1–D6 on development data only (PASS_STANDARD.md, retest part 3),
+    plus ``dev_gap`` (dev Sharpe minus SPY's) and ``outcome`` (holdout Sharpe
+    minus SPY's), so a selection rule can be judged on data it never saw.
+    A check that cannot be computed counts as failed."""
+    b = nets[bench]
+    rows = {}
+    for k, v in res.items():
+        if k == bench or v.get("is_reference") or k not in nets:
+            continue
+        r = nets[k]
+        dev = _active(r).loc[:dev_end]
+        if len(dev) < 252:
+            continue
+        bdev = b.reindex(dev.index)
+        yv = (1 + dev).groupby(dev.index.year).prod() - (1 + bdev).groupby(bdev.index.year).prod()
+        keep = dev.index.year != yv.idxmax()
+        last = dev.index >= pd.Timestamp(dev_end) - pd.DateOffset(years=3)
+        ex = (dev.index < GFC_CRASH[0]) | (dev.index > GFC_CRASH[1])
+        win = rolling_win_share(dev, bdev, rf) if len(dev) > 756 else float("nan")
+
+        def ge(m):
+            return sharpe_ann(dev[m], rf) >= sharpe_ann(bdev[m], rf) if m.sum() > 60 else False
+        allm = np.ones(len(dev), bool)
+        hold, bhold = r.loc[holdout_start:], b.loc[holdout_start:]
+        rows[k] = {"D1": ge(allm), "D2": bool(win >= 0.6), "D3": ge(keep), "D4": ge(last), "D5": ge(ex),
+                   "D6": (v.get("dsr_dev") or 0) >= 0.95,
+                   "dev_gap": sharpe_ann(dev, rf) - sharpe_ann(bdev, rf),
+                   "outcome": sharpe_ann(hold, rf) - sharpe_ann(bhold, rf)}
+    out = pd.DataFrame(rows).T
+    if not out.empty:
+        out[list(DEV_CHECKS)] = out[list(DEV_CHECKS)].astype(bool)
+        out["dev_score"] = out[list(DEV_CHECKS)].sum(axis=1).astype(int)
+        out[["dev_gap", "outcome"]] = out[["dev_gap", "outcome"]].astype(float)
+    return out
+
+
+def selection_test_lines(ds: pd.DataFrame) -> list[str]:
+    """Does a dev-only scorecard pick holdout winners better than dev Sharpe
+    alone? (PASS_STANDARD.md, retest part 3.)"""
+    ds = ds.dropna(subset=["outcome"])
+    rules = {"naive (D1 only: dev Sharpe ≥ SPY's)": ds["D1"],
+             "dev scorecard (≥ 5 of D1–D6)": ds["dev_score"] >= 5}
+    L = ["## Does the scorecard pick better than one number?\n",
+         f"_{len(ds)} strategies. Selection uses development data only (to 2017); the outcome is holdout "
+         "Sharpe minus SPY's. A hit is an outcome ≥ 0. Pre-registered in [PASS_STANDARD.md](PASS_STANDARD.md)._\n",
+         "| Rule | Selected | Hit rate (selected) | Mean outcome (selected) | Rejected | Hit rate (rejected) "
+         "| Mean outcome (rejected) |", "|---|---:|---:|---:|---:|---:|---:|"]
+    for name, sel in rules.items():
+        a, r = ds.loc[sel, "outcome"], ds.loc[~sel, "outcome"]
+        L.append(f"| {name} | {len(a)} | {_f((a >= 0).mean(), '{:.0%}')} | {_f(a.mean(), '{:+.2f}')} | "
+                 f"{len(r)} | {_f((r >= 0).mean(), '{:.0%}')} | {_f(r.mean(), '{:+.2f}')} |")
+    rho_score = ds["dev_score"].corr(ds["outcome"], method="spearman")
+    rho_gap = ds["dev_gap"].corr(ds["outcome"], method="spearman")
+    L += ["", f"Spearman rank correlation with the outcome: dev score (0–6) {_f(rho_score)}; "
+          f"dev Sharpe gap alone {_f(rho_gap)}.", ""]
+    hit = {n: (ds.loc[s, "outcome"] >= 0).mean() for n, s in rules.items()}
+    h_naive, h_card = hit.values()
+    better = (h_card > h_naive) and (rho_score > rho_gap)
+    L.append("**Reading (pre-registered):** the scorecard picks better if its selected hit rate is above "
+             "naive's and its rank correlation is above the dev Sharpe gap's. Result: "
+             + ("**yes, on both**." if better else "**no**" + (
+                 " (hit rate higher, correlation not)." if h_card > h_naive else
+                 " (correlation higher, hit rate not)." if rho_score > rho_gap else " (neither).")))
+    L.append("")
+    L.append("Dev checks: " + "; ".join(f"**{c}** {d}" for c, d in DEV_CHECKS.items()) + ".")
+    L.append("")
     return L
 
 
@@ -225,7 +333,7 @@ def build_scorecard(store: AlphaResultsStore, suite_ids: list[str], out_path: Pa
                     rf: pd.Series | None = None) -> Path:
     """One robustness scorecard across several suites: every non-reference
     config of each suite, judged by the same nine checks. Writes markdown."""
-    frames, meta = [], {}
+    frames, meta, dev_frames, seen = [], {}, [], set()
     for sid in suite_ids:
         suite = store.load_suite(sid)
         res, proto = suite["results"], suite["protocol"]
@@ -241,8 +349,13 @@ def build_scorecard(store: AlphaResultsStore, suite_ids: list[str], out_path: Pa
         sc = robustness_scorecard(res, nets, bench, proto["holdout_start"], proto["dev_end"], rf)
         if sc.empty:
             continue
-        sc.index = [f"{k} [{sid.replace('suite_', '').replace('_main', '')}]" for k in sc.index]
+        tag = sid.replace('suite_', '').replace('_main', '')
+        sc.index = [f"{k} [{tag}]" for k in sc.index]
         frames.append(sc)
+        ds = dev_scorecard(res, nets, bench, proto["holdout_start"], proto["dev_end"], rf)
+        ds = ds.loc[[k for k in ds.index if k not in seen]]   # duplicate labels: the earliest suite's run
+        seen.update(ds.index)
+        dev_frames.append(ds)
         for k in res:
             meta[f"{k} [{sid.replace('suite_', '').replace('_main', '')}]"] = res[k]
     allsc = pd.concat(frames) if frames else pd.DataFrame()
@@ -253,7 +366,16 @@ def build_scorecard(store: AlphaResultsStore, suite_ids: list[str], out_path: Pa
     if not allsc.empty:
         dist = allsc["score"].value_counts().sort_index(ascending=False)
         L.append("Score distribution: " + ", ".join(f"{s}/9: {n}" for s, n in dist.items()) + ".\n")
+        tiers = allsc["tier"].value_counts()
+        L.append("Tiers under the v11 standard: " + ", ".join(f"{t}: {int(tiers.get(t, 0))}" for t in TIERS)
+                 + ". For suites before v11 this is description only; their verdicts stay under the rule they "
+                 "were pre-registered with, and every holdout year has been seen, so a strategy that reaches a "
+                 "tier here is a candidate for a forward paper test, not a confirmed winner.\n")
         L.extend(scorecard_lines(allsc, meta))
+        L.append("")
+    dev_all = pd.concat(dev_frames) if dev_frames else pd.DataFrame()
+    if not dev_all.empty:
+        L.extend(selection_test_lines(dev_all))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("\n".join(L) + "\n")
     return out_path
@@ -363,7 +485,8 @@ def build_report(store: AlphaResultsStore, out_dir: Path, suite_id: str | None =
         L += table(period)
         L.append("")
 
-    if any(v.get("category") for v in res.values()):
+    binding = proto.get("pass_standard") == PASS_STANDARD
+    if any(v.get("category") for v in res.values()) and not binding:
         L += preregistered_verdicts(res, bench)
 
     L.append("## Multiple testing\n")
@@ -440,6 +563,13 @@ def build_report(store: AlphaResultsStore, out_dir: Path, suite_id: str | None =
 
     sc = robustness_scorecard(res, nets, bench, proto["holdout_start"], proto["dev_end"], rf) \
         if bench in nets else pd.DataFrame()
+    if binding and not sc.empty:
+        L.append("## Pre-registered verdicts (v11 standard)\n")
+        L.append("Under [PASS_STANDARD.md](PASS_STANDARD.md) the scorecard tier is the verdict.\n")
+        L += ["| Strategy | Category | Verdict | Score |", "|---|---|---|---:|"]
+        for k in sc.sort_values("score", ascending=False).index:
+            L.append(f"| {k} | {res[k].get('category') or ''} | **{sc.loc[k, 'tier']}** | {sc.loc[k, 'score']}/9 |")
+        L.append("")
     if not sc.empty:
         L.append("## Robustness scorecard\n")
         L.append("Nine independent checks, each catching a different way a backtest can mislead. The "

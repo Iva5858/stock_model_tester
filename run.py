@@ -1062,10 +1062,12 @@ def alpha_sweep(config, suite_id, no_sensitivity, refresh_data, report, report_t
 
 @alpha.command("scorecard")
 @click.option("--suites", default=None,
-              help="Comma-separated suite ids. Default: every suite_v*_main from v4 on (v3 used a biased universe).")
+              help="Comma-separated suite ids. Default: the retests, then every suite_v*_main from v4 on "
+                   "(v3 itself used a biased universe; suite_retest_v3 re-runs it).")
 @click.option("--out", default="docs/research/SCORECARD.md", show_default=True, type=click.Path())
 def alpha_scorecard(suites, out):
-    """One nine-check robustness scorecard across suites (descriptive; verdicts unchanged)."""
+    """Nine-check robustness scorecard and v11 tiers across suites, plus the
+    dev-only selection test (docs/research/PASS_STANDARD.md)."""
     import re
     from evaluation.alpha_report import build_scorecard
     from evaluation.alpha_store import FileAlphaResultsStore
@@ -1075,6 +1077,8 @@ def alpha_scorecard(suites, out):
         found = [p.name for p in Path("results/alpha").glob("suite_v*_main")]
         ids = sorted((s for s in found if int(re.findall(r"\d+", s)[0]) >= 4),
                      key=lambda s: int(re.findall(r"\d+", s)[0]))
+        # the v3 strategies re-run on the point-in-time universe stand in for v3
+        ids = sorted(p.name for p in Path("results/alpha").glob("suite_retest_*")) + ids
     rf = _load_panels({"spy"}, "2000-01-01", None, False)["spy"].rf_daily
     path = build_scorecard(FileAlphaResultsStore(), ids, Path(out), rf=rf)
     click.echo(f"Scorecard written to {path} ({', '.join(ids)})")

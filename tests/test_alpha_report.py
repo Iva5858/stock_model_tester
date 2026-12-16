@@ -61,3 +61,44 @@ def test_scorecard_flags_a_result_that_rests_on_one_year():
     assert bool(sc.loc["lucky", "holdout_rule"]) is True
     assert bool(sc.loc["lucky", "not_one_year"]) is False
     assert bool(sc.loc["lucky", "luck"]) is False
+
+
+def _row(**fails):
+    from evaluation.alpha_report import SCORECARD_CHECKS
+    return pd.Series({c: (False if c in fails else True) for c in SCORECARD_CHECKS}, dtype=object)
+
+
+def test_tiers_follow_the_v11_standard():
+    from evaluation.alpha_report import scorecard_tier
+    assert scorecard_tier(_row()) == "WINNER"
+    assert scorecard_tier(_row(luck=1)) == "WINNER"                       # one of factors / luck may fail
+    assert scorecard_tier(_row(factors=1, luck=1)) == "PROMISING"          # 7/9
+    assert scorecard_tier(_row(not_one_year=1, luck=1)) == "PROMISING"     # a WINNER check failed
+    assert scorecard_tier(_row(costs=1)) == "FAIL"                         # costs are always required
+    assert scorecard_tier(_row(holdout_rule=1)) == "FAIL"
+    assert scorecard_tier(_row(dev=1, recent=1, luck=1)) == "FAIL"         # 6/9
+    r = _row(); r["luck"] = np.nan                                         # not computable = failed
+    assert scorecard_tier(r) == "WINNER"
+    r["factors"] = np.nan
+    assert scorecard_tier(r) == "PROMISING"
+
+
+def test_dev_scorecard_uses_only_development_data_for_its_checks():
+    from evaluation.alpha_report import dev_scorecard
+    idx = pd.bdate_range("2000-01-03", "2026-12-15")
+    rng = np.random.default_rng(3)
+    spy = pd.Series(rng.normal(0.0003, 0.012, len(idx)), index=idx)
+    good_dev = spy + np.where(idx.year <= 2017, 0.0004, -0.0004)          # wins in dev, loses after
+    res = {"SPY": {}, "s": {"dsr_dev": 0.99}}
+    ds = dev_scorecard(res, {"SPY": spy, "s": pd.Series(good_dev, index=idx)}, "SPY", "2018-01-01", "2017-12-31")
+    assert ds.loc["s", "dev_score"] == 6
+    assert ds.loc["s", "outcome"] < 0 < ds.loc["s", "dev_gap"]
+
+
+def test_selection_test_reports_both_rules():
+    from evaluation.alpha_report import selection_test_lines
+    ds = pd.DataFrame({"D1": [True, True, False], "dev_score": [6, 2, 1],
+                       "dev_gap": [0.2, 0.1, -0.3], "outcome": [0.1, -0.2, -0.4]}, index=list("abc"))
+    text = "\n".join(selection_test_lines(ds))
+    assert "| naive (D1 only: dev Sharpe ≥ SPY's) | 2 | 50% |" in text
+    assert "| dev scorecard (≥ 5 of D1–D6) | 1 | 100% |" in text
