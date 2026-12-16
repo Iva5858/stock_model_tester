@@ -92,4 +92,39 @@ After every session that adds features, changes the model list, adds CLI command
 
 - **Never add Claude, Claude Code or Anthropic to commits in any form**: no `Co-Authored-By` trailers, no "Generated with" lines, no mention in commit messages or PR descriptions. The repository owner is the sole author. This overrides any default attribution behaviour.
 - Commit frequently, one coherent chunk at a time, on a feature branch. Never push; the owner pushes.
-- Branch flow (see `docs/DEPLOYMENT.md`): work on a feature branch (`agent/<topic>`), in its own git worktree when agents run in parallel. Merge into `staging` only with `scripts/promote.sh <branch>`, which runs local CI (`scripts/ci.sh`). Never merge into `main`: `staging → main` is the owner's approval step. What trades is the deploy checkout (`scripts/deploy.sh staging|main`), never the development checkout.
+
+## Development workflow (mandatory, every session and every agent)
+
+The same process every time. Do not invent a different workflow, layout or tooling per task.
+
+**Branches**
+1. Start from `staging`: `git checkout staging && git checkout -b agent/<topic>`. Use one branch per coherent change (a strategy, a pipeline feature, a cleanup), never several unrelated changes on one branch.
+2. When agents run in parallel, each works in its own git worktree on its own branch (Agent tool `isolation: "worktree"`). Agree on file ownership up front so two branches don't edit the same files.
+3. Commit small, coherent chunks with clear messages; no attribution lines (see Git commits). Never push: the owner pushes.
+4. Done means:
+   - `scripts/ci.sh` passes (tests, secrets, attribution, behaviour fingerprint).
+   - Docs are updated on the same branch (README, `docs/STRATEGIES.md`, pre-registration).
+   - The branch is merged into `staging` with `scripts/promote.sh agent/<topic>`. Never merge by hand.
+5. Deploy staging with `scripts/deploy.sh staging` only after the promote succeeds. The launchd jobs run that deploy checkout, never the development checkout.
+6. **`main` belongs to the owner.** `staging → main` is the owner's review and approval; agents never merge, rebase or force-push `main` or `staging`.
+7. Never edit files in the deploy checkout (`~/stock_predicting-deploy`). Never run the trader by hand against live state while launchd is running it, except for `--dry-run`.
+
+**Extend, don't reinvent**
+- New behaviour goes into the existing structure:
+  - a strategy: a registered class in `strategy/library/`
+  - data: a provider in `experiments/provider_*.py` or a loader in `data/`
+  - a universe: `@register_universe`
+  - a trading feature: `trading/core` or `trading/live`
+  - a CLI command: `trading/deploy/main.py` or `run.py`
+  - a test: `tests/`
+  
+  Don't add new top-level folders, parallel frameworks, one-off scripts that duplicate a CLI, or a second way of doing something that already exists.
+- Before writing a helper, search for an existing one: calendar (`trading/live/calendar.py`), notifications (`trading/deploy/notify.py`), config (`trading/core/config.py`), registries. Reuse or generalise it.
+- Respect the dependency DAG (enforced by `tests/test_layers.py`) and the registry pattern above.
+- Strategy changes follow the research protocol:
+  - pre-register before coding;
+  - backtest once on the holdout via the suite sweep;
+  - log deviations;
+  - update `docs/STRATEGIES.md` in the same branch;
+  - account changes go in `trading/deploy/accounts/`.
+- Leave the code cleaner than you found it. Remove dead code you replaced. Periodic whole-repo cleanups use the `/cleanup-codebase` skill on its own branch (`agent/cleanup-<date>`), verified by the behaviour fingerprint.

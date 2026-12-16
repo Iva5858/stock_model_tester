@@ -38,6 +38,7 @@ Twenty-four more ideas had their rules, parameters and pass criteria written dow
   - `corr_timing`: ties SPY's Sharpe with a smaller drawdown.
   - `credit_timing` (v6): Sharpe 0.59 vs 0.59, max drawdown −22% vs −34%. It formally passes the timing rule, but by 0.002 Sharpe.
 - **180 trials in total.** The luck bar for the best development Sharpe is 1.10.
+- **v7, short-term trades in volatile stocks:** `vol_reversal` (buy sharp drops, 5-day hold) failed: holdout Sharpe 0.35, max drawdown −57%. `news_movers` adds a research-agent news filter and is forward-tested only. See [FINDINGS §10](docs/research/FINDINGS.md).
 
 See [FINDINGS §6–9](docs/research/FINDINGS.md).
 

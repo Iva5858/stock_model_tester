@@ -1,0 +1,61 @@
+# Local simulated account: news_movers (v7, research agent classifies big movers in volatile
+# S&P names; rebound and drift buys), pre-registered in docs/research/PREREGISTRATION_v7.md.
+# Trades at the open and the close; retires permanently at -5% / -10% drawdown. PAPER ONLY.
+# Generated from production.yaml defaults; edit freely. PAPER ONLY.
+account_name: news_movers_sim
+broker:
+  name: sim
+  mode: paper
+  sim_state_file: trading/state/news_movers_sim/sim_broker.json
+  sim_starting_cash: 50000.0
+strategy:
+  name: news_movers
+  params: {}
+  universe: sp500_etfs
+capital:
+  fraction: 1.0
+  max_capital: 50000
+risk:
+  stop_loss: 0.15
+  trailing_stop: null
+  stop_cooldown: 21
+  max_position_weight: 0.1
+  exempt_from_position_cap:
+  - SPY
+  - XLB
+  - XLE
+  - XLF
+  - XLI
+  - XLK
+  - XLP
+  - XLU
+  - XLV
+  - XLY
+  - XLC
+  - XLRE
+  max_gross_exposure: 1.0
+  max_net_exposure: 1.0
+  portfolio_drawdown_limit: 0.25
+  breaker_cooldown: 21
+  daily_loss_limit: 0.05
+  catastrophic_stop: 0.3
+orders:
+  whole_shares: true
+  min_order_notional: 25
+  max_order_notional: 55000   # just above the $50k sleeve: SPY timing needs single orders of $25-50k
+  max_turnover: 2.05
+  min_weight_change: 0.005
+  allow_short: false
+checks:
+  kill_switch_file: trading/state/KILL
+  require_previous_session_data: true
+  pre_close_window_start_min: 60
+  pre_close_cutoff_min: 12
+  post_close_delay_min: 20
+state_dir: trading/state
+schedule:
+  phases: [pre_open, pre_close, post_close]
+retire:
+  max_loss: 0.05
+  max_drawdown: 0.10
+alert_webhook_env: TRADING_ALERT_WEBHOOK

@@ -136,7 +136,8 @@ def test_research_run_saves_brief_watchlist_and_merges(tmp_path, monkeypatch):
                            "status": "new", "first_seen": "2026-12-17", "update": "x", "affects": ["XLF"]}]
         return r, {"web_searches": 12, "duration_s": 300}
 
-    b = ra.run_research("morning", dt.datetime(2026, 12, 17, 6, 0), notify=False, caller=fake, account=None)
+    b = ra.run_research("morning", dt.datetime(2026, 12, 17, 6, 0), notify=False, caller=fake, account=None,
+                        movers_fn=lambda k, n: [{"ticker": "AAA", "move": -0.07, "sigma": 0.02, "z": -3.5}])
     assert b["stocks"][0]["ticker"] == "AAA" and b["run"]["web_searches"] == 12
     assert (tmp_path / "b" / "2026-12-17_morning.json").exists()
     assert (tmp_path / "r" / "2026-12-17_morning.md").exists()
@@ -146,7 +147,8 @@ def test_research_run_saves_brief_watchlist_and_merges(tmp_path, monkeypatch):
     def fake2(prompt, model):                                         # forgets the theme the next day
         prompts.append(prompt)
         return raw_brief(), {}
-    ra.run_research("morning", dt.datetime(2026, 12, 18, 6, 0), notify=False, caller=fake2, account=None)
+    ra.run_research("morning", dt.datetime(2026, 12, 18, 6, 0), notify=False, caller=fake2, account=None,
+                    movers_fn=None)
     assert "fed-cuts" in prompts[-1]                                  # the agent is shown its old watchlist
     w = json.loads((tmp_path / "w.json").read_text())
     assert [x["id"] for x in w] == ["fed-cuts"]                       # kept, not silently dropped

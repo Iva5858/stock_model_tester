@@ -173,6 +173,22 @@ Four mechanisms that use data the earlier suites never touched: FRED credit spre
 
 **Running total:** 180 trials across v3–v6. The luck bar for the best development Sharpe is 1.10. Still no strategy has out-of-sample evidence of beating SPY's Sharpe after costs. Three timing rules (`corr_timing`, `credit_timing`, `trend_vol_panic`) match it with smaller drawdowns.
 
+## 10. Suite v7 (pre-registered): short-term trades in volatile stocks
+
+Rules are in [PREREGISTRATION_v7.md](PREREGISTRATION_v7.md); the report is in [RESULTS_v7.md](RESULTS_v7.md).
+
+`vol_reversal` buys one-day drops of at least max(4%, 2.5σ) in the most volatile 30% of S&P 500 members, holds them 5 sessions at 5% each, and keeps the rest in SPY.
+
+| | Dev | Holdout |
+|---|---:|---:|
+| Sharpe | 0.41 (SPY 0.30) | 0.35 (SPY 0.59) |
+| CAGR | 9.0% | 8.9% (SPY 12.9%) |
+| Max drawdown | −44% | −57% (SPY −34%) |
+| Alpha vs SPY (t) | 3.8% (1.8) | −4.4% (−1.1); vs equal weight t = −0.4 |
+| Turnover / break-even cost | 30× | 47× / 33 bps |
+
+**FAIL.** The development-period alpha did not survive, and buying sharp drops in volatile names was badly hurt by the 2020 crash. As pre-registered, it is still forward-tested in a simulated account, because its holdout Sharpe is above the 0.30 archive bar. It is the no-news-filter control for `news_movers`, in which the research agent buys only drops without fundamental news and jumps on fundamental news (Chan 2003). `news_movers` cannot be backtested. **Trials: 182 backtested, plus 2 forward-only (`news_regime`, `news_movers`).**
+
 ## References
 
 Avellaneda & Lee (2010); Bailey & López de Prado (2012, 2014); Barroso & Santa-Clara (2015); Blitz, Huij & Martens (2011); Faber (2007); Frazzini & Pedersen (2014); George & Hwang (2004); Goyal & Welch (2008); Gu, Kelly & Xiu (2020); Jegadeesh & Titman (1993); McLean & Pontiff (2016); Moreira & Muir (2017); Moskowitz, Ooi & Pedersen (2012); Politis & Romano (1994). Full citations sit next to each strategy in `python run.py alpha list` and in RESULTS.md.

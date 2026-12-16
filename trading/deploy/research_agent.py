@@ -43,7 +43,7 @@ from data.news_briefs import (BRIEF_SCHEMA, HORIZONS, SECTOR_ETFS, brief_path,  
 log = logging.getLogger("research")
 WORKDIR = Path("data/research/.agent_workspace")       # empty cwd: no project files in the agent's context
 DEFAULT_MODEL = "claude-opus-5-5"
-PROMPT_VERSION = 2            # 1: first brief (2026-12-16 midday); 2: politics/geopolitics made explicit
+PROMPT_VERSION = 3            # 1: first brief (2026-12-16 midday); 2: politics/geopolitics explicit; 3: movers
 WINDOWS = {"morning": (dt.time(5, 45), dt.time(9, 0)),   # ET; must finish before the pre-open orders
            "midday": (dt.time(13, 45), dt.time(14, 55))}  # ET; before the pre-close window
 
@@ -86,6 +86,14 @@ Scoring rules (be calibrated; most days are close to neutral):
   (BRK-B style for class shares). Negative scores are allowed (the account is long-only, so a
   negative score only keeps the name out). Only score a stock if you found news about it today or
   it is on the watchlist; never pad the list.
+- movers: you are given a list of today's or yesterday's big one-day movers among the most volatile
+  S&P 500 names (computed from prices). For EVERY one, find out why it moved and classify it:
+  news_driven (a specific dated news item explains it), fundamental (that news changes the company's
+  cash flows or risk: earnings, guidance, M&A, regulatory/legal, product, management; NOT sector or
+  macro sympathy, analyst notes, index flows or no news), category, and expected (reversal if the
+  move looks like an overreaction or flow without lasting information; drift if new fundamental
+  information is likely not fully priced; otherwise unclear). Do not guess: if you find no news,
+  say news_driven=false, category=no_news.
 - watchlist: carry forward EVERY item of the previous watchlist (same id), updating its status
   (new / ongoing / escalating / fading / resolved / dropped) and a one-line update; add new themes.
   Cover all horizons: daily (today), weekly, monthly, yearly (structural: AI capex, rates regime,
@@ -132,8 +140,34 @@ def _holdings(account: str | None) -> list[str]:
         return []
 
 
+def compute_movers(kind: str, now: dt.datetime, max_each: int = 15) -> list[dict]:
+    """Big one-day moves among volatile S&P 500 names, by code (not by the agent).
+    Morning: the previous session's close-to-close move. Midday: live price vs the
+    previous close (Alpaca market data). Same bar as ``vol_reversal``."""
+    import pandas as pd
+    import yfinance as yf
+    from data.universe import latest_snapshot
+    from strategy.library.short_term import big_moves
+    tickers = pd.read_csv(latest_snapshot())["ticker"].tolist()
+    raw = yf.download(tickers, start=str(now.date() - dt.timedelta(days=130)), end=str(now.date()),
+                      auto_adjust=True, progress=False)["Close"]
+    raw.index = pd.DatetimeIndex(raw.index).tz_localize(None)
+    close = raw[raw.index.date < now.date()].dropna(how="all")
+    if kind == "midday":
+        from trading.live import get_broker_class
+        live = get_broker_class("alpaca")(mode="paper").latest_prices(list(close.columns))
+        close.loc[pd.Timestamp(now.date())] = pd.Series(live, dtype=float).reindex(close.columns)
+    ok = close.notna() & (close.notna().rolling(60, min_periods=60).sum() >= 57)
+    z, sigma = big_moves(close, ok)
+    zl, ret = z.iloc[-1].dropna(), close.pct_change(fill_method=None).iloc[-1]
+    downs = zl[zl < 0].sort_values().head(max_each)
+    ups = zl[zl > 0].sort_values(ascending=False).head(max_each)
+    return [{"ticker": t, "move": round(float(ret[t]), 4), "sigma": round(float(sigma.iloc[-1][t]), 4),
+             "z": round(float(v), 2)} for t, v in list(downs.items()) + list(ups.items())]
+
+
 def build_prompt(kind: str, now: dt.datetime, watchlist: list[dict], recent: list[dict],
-                 holdings: list[str]) -> str:
+                 holdings: list[str], movers: list[dict] | None = None) -> str:
     recent_lines = []
     for b in recent[-6:]:
         m = b["market"]
@@ -153,6 +187,10 @@ def build_prompt(kind: str, now: dt.datetime, watchlist: list[dict], recent: lis
         + (json.dumps(watchlist, indent=1) if watchlist else "(empty: this is the first run; build it)"),
         "Recent briefs (most recent last):\n" + ("\n".join(recent_lines) if recent_lines else "(none yet)"),
         "Currently held by the account: " + (", ".join(holdings) if holdings else "nothing"),
+        ("Big movers to classify (" + ("previous session" if kind == "morning" else "today so far")
+         + "; move, daily volatility):\n" + "\n".join(
+             f"- {m['ticker']}: {m['move']:+.1%} ({m['z']:+.1f} sigma)" for m in movers)
+         if movers else "Big movers to classify: none today (return an empty movers list)."),
         f"Horizons: {', '.join(HORIZONS)}. Sector ETFs: {', '.join(SECTOR_ETFS)}.",
         "Answer with the JSON object only, matching the schema.",
     ])
@@ -230,6 +268,12 @@ def discord_summary(brief: dict, meta: dict, changes: dict) -> str:
     for label, key in (("New on watch", "new"), ("Escalating", "escalating"), ("Resolved", "resolved")):
         if changes.get(key):
             lines.append(f"{label}: " + "; ".join(changes[key][:5]))
+    mv = brief.get("movers") or []
+    if mv:
+        rev = [m["ticker"] for m in mv if m["move"] < 0 and not m["fundamental"]]
+        dri = [m["ticker"] for m in mv if m["move"] > 0 and m["fundamental"] and m["expected"] == "drift"]
+        lines.append(f"Movers: {len(mv)} classified · rebound buys: {', '.join(rev) or 'none'} · "
+                     f"drift buys: {', '.join(dri) or 'none'}")
     hi = [e for e in brief["events"] if e["importance"] == "high"][:4]
     if hi:
         lines.append("Key events: " + "; ".join(f"{e['when']} {e['what']}" for e in hi))
@@ -240,15 +284,20 @@ def discord_summary(brief: dict, meta: dict, changes: dict) -> str:
 
 def run_research(kind: str, now: dt.datetime | None = None, model: str = DEFAULT_MODEL,
                  account: str | None = "news_regime_sim", notify: bool = True,
-                 caller=call_claude) -> dict:
+                 caller=call_claude, movers_fn=compute_movers) -> dict:
     now = now or _now_et()
     old_watch = load_watchlist()
     recent = load_briefs()
-    prompt = build_prompt(kind, now, old_watch, recent, _holdings(account))
+    movers = []
+    try:
+        movers = movers_fn(kind, now) if movers_fn else []
+    except Exception as e:                           # no movers list never blocks the brief
+        log.error("movers list failed: %s", e)
+    prompt = build_prompt(kind, now, old_watch, recent, _holdings(account), movers)
     raw, meta = caller(prompt, model=model)
     brief = normalise(raw, date=str(now.date()), kind=kind,
                       generated_at=_now_et().isoformat(timespec="seconds") if caller is call_claude
-                      else now.isoformat(timespec="seconds"), model=model)
+                      else now.isoformat(timespec="seconds"), model=model, movers_input=movers)
     brief["run"] = {**meta, "prompt_version": PROMPT_VERSION}
     report = str(raw.get("report_markdown") or "")
     save_brief(brief, report_md=report)
