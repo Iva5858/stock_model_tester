@@ -231,12 +231,7 @@ def compare(results: tuple, ticker: str, tickers: str, metric: str, save: bool):
             return
         from evaluation.results_store import FileResultsStore
         store = FileResultsStore(Path("results"))
-        records = store.list_experiments(ticker=ticker.upper())
-        # latest per model
-        seen: dict[str, Path] = {}
-        for rec in records:
-            seen[rec.model] = rec.path
-        dirs = list(seen.values())
+        dirs = list(_latest_per_model(store.list_experiments(ticker=ticker.upper())).values())
     elif results:
         dirs = [Path(r) for r in results]
     else:
@@ -302,11 +297,7 @@ def report(ticker: str, tickers: str, output: str, open_browser: bool):
 
     from evaluation.results_store import FileResultsStore
     store = FileResultsStore(Path("results"))
-    records = store.list_experiments(ticker=ticker)
-    seen: dict[str, Path] = {}
-    for rec in records:
-        seen[rec.model] = rec.path
-    dirs = list(seen.values())
+    dirs = list(_latest_per_model(store.list_experiments(ticker=ticker)).values())
 
     if not dirs:
         click.echo("No experiment results found.")
@@ -332,23 +323,27 @@ def report(ticker: str, tickers: str, output: str, open_browser: bool):
         webbrowser.open(out_path.resolve().as_uri())
 
 
+def _latest_per_model(records) -> dict[str, Path]:
+    """Model name -> path of its last record (records come oldest first)."""
+    return {rec.model: rec.path for rec in records}
+
+
 def _generate_multi_ticker_report(ticker_list, output, open_browser,
                                    compare_multi_ticker, compare_results,
                                    generate_html_report, compute_roi, webbrowser):
     """Build one HTML file per ticker, plus a summary pivot saved as CSV."""
-    import os
     results_root = Path("results").resolve()
 
     pivot = compare_multi_ticker(ticker_list, results_root)
     if not pivot.empty:
         pivot_path = results_root / "multi_comparison.csv"
         pivot.to_csv(pivot_path)
-        click.echo(f"\nCross-ticker pivot (directional_accuracy):\n")
+        click.echo("\nCross-ticker pivot (directional_accuracy):\n")
         click.echo(pivot.to_string())
         click.echo(f"\nPivot saved to {pivot_path}")
 
-    from evaluation.results_store import FileResultsStore as _FRS
-    _store = _FRS(results_root)
+    from evaluation.results_store import FileResultsStore
+    store = FileResultsStore(results_root)
     last_report = None
     for ticker in ticker_list:
         ticker = ticker.upper()
@@ -357,11 +352,7 @@ def _generate_multi_ticker_report(ticker_list, output, open_browser,
             click.echo(f"  Skipping {ticker} — no results found.")
             continue
 
-        records = _store.list_experiments(ticker=ticker)
-        seen: dict[str, Path] = {}
-        for rec in records:
-            seen[rec.model] = rec.path
-        dirs = list(seen.values())
+        dirs = list(_latest_per_model(store.list_experiments(ticker=ticker)).values())
 
         if not dirs:
             continue
@@ -431,7 +422,6 @@ def list_results(results_dir: str, ticker: str, tickers: str, latest_only: bool)
         return
 
     store = FileResultsStore(root)
-    filter_ticker = ticker.upper() if ticker else (None if not tickers else None)
     if tickers:
         ticker_list = _parse_tickers(tickers)
         records = []
@@ -500,16 +490,13 @@ def ensemble(ticker: str, metric: str, horizon: int):
         return
 
     # Collect latest predictions.csv per model using FileResultsStore
-    from evaluation.results_store import FileResultsStore as _FRS2
-    _store2 = _FRS2(Path("results"))
+    from evaluation.results_store import FileResultsStore
+    store = FileResultsStore(Path("results"))
     # Combine only like with like: same horizon, same regression target.
     # Averaging an h=1 return forecast with an h=21 one (or a P(up)) is meaningless.
-    records = [r for r in _store2.list_experiments(ticker=ticker, horizon=horizon,
-                                                   target="next_return")
+    records = [r for r in store.list_experiments(ticker=ticker, horizon=horizon, target="next_return")
                if r.model != "Ensemble"]
-    seen_models: dict[str, Path] = {}
-    for rec in records:
-        seen_models[rec.model] = rec.path
+    seen_models = _latest_per_model(records)
 
     pred_frames: dict[str, pd.DataFrame] = {}
     for model_name, exp_path in seen_models.items():
@@ -661,7 +648,6 @@ def tune(ticker: str, model: str, n_trials: int, config: str, resume: bool):
     from models import get_model_class
     from features import build_features, walk_forward_splits, FeatureConfig
     from data import get_loader
-    import yaml
 
     ModelClass = get_model_class(model)
     search_space = getattr(ModelClass, "search_space", None)
@@ -768,9 +754,8 @@ def tune(ticker: str, model: str, n_trials: int, config: str, resume: bool):
     out_dir.mkdir(parents=True, exist_ok=True)
     # Use model's base config name pattern
     out_file = out_dir / f"{model.lower()}.yaml"
-    import yaml as _yaml
     with open(out_file, "w") as f:
-        _yaml.dump({"model": {"params": best}}, f, default_flow_style=False)
+        yaml.dump({"model": {"params": best}}, f, default_flow_style=False)
     click.echo(f"Best params written to {out_file}")
 
 
@@ -780,9 +765,8 @@ def tune(ticker: str, model: str, n_trials: int, config: str, resume: bool):
 @click.option("--config", default=None, type=click.Path(exists=True))
 def horizon_sweep(ticker: str, model: str, config: str):
     """Run the model at h=1, h=5, h=21 and print a comparison table."""
-    import yaml
     import pandas as pd
-    from experiments.runner import run_experiment, _load_config
+    from experiments.runner import run_experiment
 
     horizons = [1, 5, 21]
     rows = []
@@ -808,13 +792,13 @@ def horizon_sweep(ticker: str, model: str, config: str):
             cfg["experiment"] = {}
         cfg["experiment"]["name"] = f"horizon_sweep_{model}_{ticker}_h{h}"
 
-        import tempfile, json as _json
+        import json
+        import tempfile
         with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as tmp:
             yaml.dump(cfg, tmp)
             tmp_path = tmp.name
         try:
             results_dir = run_experiment(tmp_path, ticker_override=ticker.upper())
-            import json
             m = json.loads((results_dir / "metrics.json").read_text())
             rows.append({
                 "horizon": h,
@@ -826,7 +810,6 @@ def horizon_sweep(ticker: str, model: str, config: str):
         except Exception as e:
             click.echo(f"  h={h} failed: {e}")
         finally:
-            import os
             os.unlink(tmp_path)
 
     if rows:
@@ -852,7 +835,6 @@ def strategy():
                    "with severe max drawdown -- see README Results section.")
 def optimize(tickers: str, criterion: str):
     """Select best model per ticker using ModelSelector and write strategy_recommendation.yaml."""
-    import yaml
     from evaluation.results_store import FileResultsStore
     from strategy.model_selector import ModelSelector
 
@@ -1000,7 +982,6 @@ def alpha_backtest(strategy_name, params, universe, cost_bps, config, refresh_da
     """Backtest one strategy and print development / holdout / full statistics."""
     import warnings
     warnings.filterwarnings("ignore")
-    from data import load_ff_factors  # noqa: F401
     from evaluation.alpha_store import FileAlphaResultsStore
     from experiments.providers import get_signal_provider
     from strategy.library import get_strategy
