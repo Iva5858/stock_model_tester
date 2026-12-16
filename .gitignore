@@ -16,6 +16,7 @@ strategy_recommendation.yaml
 data/cache/prices/
 data/cache/sec/
 data/cache/finra/
+data/cache/wiki/
 data/cache/cftc/
 data/cache/macro/
 
