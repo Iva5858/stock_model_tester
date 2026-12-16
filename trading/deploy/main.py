@@ -7,6 +7,7 @@
     python -m trading.deploy.main kill on|off --config ...
     python -m trading.deploy.main flow --amount -500 --config ...   # record a withdrawal
     python -m trading.deploy.main backtest-risk --config ...        # overlay vs no overlay
+    python -m trading.deploy.main notify-test                       # Slack / Discord hookup
 
 ``--phase auto`` decides from the exchange clock what (if anything) is due,
 so the scheduler can simply call it every few minutes: on this Mac via
@@ -69,19 +70,16 @@ def load_secrets(path: Path = SECRETS) -> None:
             os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
-def make_alert(cfg: TradingConfig):
-    url = os.environ.get(cfg.alert_webhook_env)
+def make_notifier(cfg: TradingConfig):
+    from trading.deploy.notify import Notifier
+    return Notifier(os.environ.get(cfg.alert_webhook_env),
+                    state_file=Path(cfg.state_dir) / "notify_state.json")
 
-    def alert(msg: str) -> None:
-        log.warning("ALERT: %s", msg)
-        if not url:
-            return
-        try:
-            import requests
-            requests.post(url, json={"text": msg, "content": msg}, timeout=10)   # Slack / Discord
-        except Exception as e:  # an alert failure must never crash the trader
-            log.error("alert webhook failed: %s", e)
-    return alert
+
+def make_alert(cfg: TradingConfig):
+    """Slack / Discord alert, sent at most once per day per distinct message."""
+    notifier = make_notifier(cfg)
+    return lambda msg: notifier.alert(msg)
 
 
 def build_trader(cfg: TradingConfig, refresh: bool = True):
@@ -121,13 +119,14 @@ def run_once(cfg: TradingConfig, phase: str, dry_run: bool, force_time: bool) ->
     if phase == "auto":
         phase = _due_phase(trader) or "none"
     if phase == "none":
-        return {"status": "nothing due"}
+        return {"status": "nothing due", "phase": phase}
     if phase == "pre-close":
-        return trader.pre_close(dry_run=dry_run, force_time=force_time)
+        return {**trader.pre_close(dry_run=dry_run, force_time=force_time), "phase": phase}
     if phase == "post-close":
         if dry_run:
-            return {"status": "dry_run", "reason": "post-close changes state; not run in dry-run"}
-        return trader.post_close(force_time=force_time)
+            return {"status": "dry_run", "phase": phase,
+                    "reason": "post-close changes state; not run in dry-run"}
+        return {**trader.post_close(force_time=force_time), "phase": phase}
     raise click.BadParameter(f"unknown phase {phase}")
 
 
@@ -144,9 +143,13 @@ def _cfg(path) -> TradingConfig:
 
 
 def _run_accounts(paths, phase, dry_run, force_time, quiet_idle=False) -> int:
+    from trading.deploy.notify import digest, format_post_close, format_pre_close
     failures = 0
+    lines: dict[str, list[str]] = {}
+    notifier = None
     for path in paths:
         cfg = _cfg(path)
+        notifier = notifier or make_notifier(cfg)
         try:
             res = run_once(cfg, phase, dry_run, force_time)
         except PermissionError as e:              # e.g. no Alpaca keys yet: skip, don't alert-spam
@@ -159,6 +162,21 @@ def _run_accounts(paths, phase, dry_run, force_time, quiet_idle=False) -> int:
             continue
         if not (quiet_idle and res.get("status") in ("nothing due", "skipped")):
             log.info("[%s] %s", cfg.account_name, json.dumps(res, default=str)[:3000])
+        ran = res.get("phase")
+        try:
+            if ran == "pre-close":
+                lines.setdefault(ran, []).append(format_pre_close(cfg.account_name, res))
+            elif ran == "post-close" and res.get("status") == "done":
+                prev = notifier.last_equity(cfg.account_name)
+                lines.setdefault(ran, []).append(format_post_close(cfg.account_name, res, prev))
+                notifier.remember_equity(cfg.account_name, float(res["equity"]))
+        except Exception:                          # formatting must never fail a run
+            log.exception("[%s] could not format notification", cfg.account_name)
+    if notifier is not None and not dry_run:
+        for ran, ls in lines.items():
+            msg = digest(ran, ls)
+            if msg:
+                notifier.send(msg)
     return failures
 
 
@@ -186,6 +204,21 @@ def daemon(config_paths, every):
     while True:
         _run_accounts(paths, "auto", dry_run=False, force_time=False, quiet_idle=True)
         time.sleep(every)
+
+
+@cli.command("notify-test")
+@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+def notify_test(config_path):
+    """Send a test message to the Slack / Discord webhook."""
+    load_secrets()
+    cfg = _cfg(config_path)
+    n = make_notifier(cfg)
+    if not n.enabled:
+        raise click.ClickException(f"{cfg.alert_webhook_env} is not set in {SECRETS}")
+    ok = n.send(f"✅ stock-predicting is connected ({n.kind}). Alerts and daily digests will post here.")
+    click.echo(f"sent to {n.kind}" if ok else "failed: see the log line above")
+    if not ok:
+        raise SystemExit(1)
 
 
 @cli.command()
