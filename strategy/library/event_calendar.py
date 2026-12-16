@@ -1,7 +1,7 @@
 """Calendar and event strategies (suite v4, pre-registered rules).
 
-These strategies plan trades ahead of known dates (FOMC meetings, month
-boundaries). Planning against an exchange-holiday calendar is not
+These strategies plan trades ahead of known dates (calendar months,
+ex-dividend dates; the archived ``fomc_drift`` used FOMC meetings). Planning against an exchange-holiday calendar is not
 look-ahead: the calendar is public in advance. The signals themselves only
 use data through the close of the decision date.
 """

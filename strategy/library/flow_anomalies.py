@@ -2,7 +2,8 @@
 
 * ``volume_shock``: high-volume return premium (Gervais, Kaniel & Mingelgrin 2001)
 * ``frog_in_pan``: continuous-information momentum (Da, Gurun & Warachka 2014)
-* ``overnight_momentum(_ls)``: overnight-return persistence (Lou, Polk & Skouras 2019)
+* ``overnight_momentum``: overnight-return persistence (Lou, Polk & Skouras 2019);
+  the long-short ``overnight_momentum_ls`` is archived
 
 All scores at date t use data up to the close of t (opens up to t's open).
 """

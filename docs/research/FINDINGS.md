@@ -98,7 +98,7 @@ Thirteen new ideas, with rules fixed in [PREREGISTRATION_v4.md](PREREGISTRATION_
 
 **Verdict: no genuine pass.**
 
-- **Long-only stock books:** all five failed. None had alpha against equal weight better than t = 0.6, and none had a Sharpe above SPY's 0.59. That covers insider buying, earnings drift, fundamentals with ML, quality-value, the dividend month and seasonality.
+- **Long-only stock books:** all six failed. None had alpha against equal weight better than t = 0.6, and none had a Sharpe above SPY's 0.59. That covers insider buying, earnings drift, fundamentals with ML, quality-value, the dividend month and seasonality.
 - **Market-neutral books:** all had negative holdout Sharpe (earnings drift −0.30, seasonality −0.28, dividend month −0.52).
 - **Market timing:**
   - `fomc_drift` had a Sharpe of about 0 on the holdout (0.61 in development). The pre-FOMC drift reported by Lucca & Moench (2015) has largely disappeared since publication, as the literature also finds.
@@ -187,7 +187,7 @@ Rules are in [PREREGISTRATION_v7.md](PREREGISTRATION_v7.md); the report is in [R
 | Alpha vs SPY (t) | 3.8% (1.8) | −4.4% (−1.1); vs equal weight t = −0.4 |
 | Turnover / break-even cost | 30× | 47× / 33 bps |
 
-**FAIL.** The development-period alpha did not survive, and buying sharp drops in volatile names was badly hurt by the 2020 crash. As pre-registered, it is still forward-tested in a simulated account, because its holdout Sharpe is above the 0.30 archive bar. It is the no-news-filter control for `news_movers`, in which the research agent buys only drops without fundamental news and jumps on fundamental news (Chan 2003). `news_movers` cannot be backtested. **Trials: 182 backtested, plus 2 forward-only (`news_regime`, `news_movers`).**
+**FAIL.** The development-period alpha did not survive, and buying sharp drops in volatile names was badly hurt by the 2020 crash. As pre-registered, it is still forward-tested in a simulated account, because its holdout Sharpe is above the 0.30 archive bar. It is the no-news-filter control for `news_movers`, in which the research agent buys only drops without fundamental news and jumps on fundamental news (Chan 2003). `news_movers` cannot be backtested. **Trials: 181 backtested (`vol_reversal` is trial 182), plus 2 forward-only (`news_regime` 181, `news_movers` 183): 183 in all.**
 
 ## References
 

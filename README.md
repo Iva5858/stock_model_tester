@@ -1,6 +1,6 @@
 # Equity Strategy Research Platform
 
-A Python research platform for testing stock-market strategies **honestly**: 21 published equity strategies, a walk-forward machine-learning stock ranker, and 24 single-stock forecasting models, all run through one protocol. That protocol includes realistic trading costs, a one-day execution lag, an untouched holdout period, survivorship-bias measurement and multiple-testing correction.
+A Python research platform for testing stock-market strategies **honestly**: 34 active equity strategies (46 registered, 12 of them archived), a walk-forward machine-learning stock ranker, and 23 single-stock forecasting models, all run through one protocol. That protocol includes realistic trading costs, a one-day execution lag, an untouched holdout period, survivorship-bias measurement and multiple-testing correction.
 
 **What it found (2018–2026 holdout, net of costs):** no strategy beat buy-and-hold SPY's Sharpe ratio by a statistically meaningful margin. Volatility targeting matched SPY's risk-adjusted return with **−20% max drawdown instead of −34%**. The ML ranker's predictive signal is real (monthly rank IC t = 3.2) but has **decayed by ~75% since 2006–11**. Full write-up: **[docs/research/FINDINGS.md](docs/research/FINDINGS.md)**; all tables: [docs/research/RESULTS.md](docs/research/RESULTS.md).
 
@@ -36,8 +36,9 @@ Twenty-four more ideas had their rules, parameters and pass criteria written dow
 - **Near misses** (all go to paper trading, not tuning):
   - `dividend_increase`: Sharpe 0.61 vs SPY's 0.59, but alpha t = 1.5.
   - `corr_timing`: ties SPY's Sharpe with a smaller drawdown.
+  - `trend_vol_panic`: a holdout-informed variant (its rule was written after the 2018+ holdout had been seen), so it counts as paper trading only.
   - `credit_timing` (v6): Sharpe 0.59 vs 0.59, max drawdown −22% vs −34%. It formally passes the timing rule, but by 0.002 Sharpe.
-- **180 trials in total.** The luck bar for the best development Sharpe is 1.10.
+- **181 backtested trials in total** (plus 2 forward-only news strategies). The luck bar for the best development Sharpe is 1.10.
 - **v7, short-term trades in volatile stocks:** `vol_reversal` (buy sharp drops, 5-day hold) failed: holdout Sharpe 0.35, max drawdown −57%. `news_movers` adds a research-agent news filter and is forward-tested only. See [FINDINGS §10](docs/research/FINDINGS.md).
 
 See [FINDINGS §6–9](docs/research/FINDINGS.md).
@@ -54,7 +55,7 @@ Best challenger model per ticker under **expanding-window walk-forward OOS evalu
 
 *Artifacts: [`docs/headline_results/`](docs/headline_results/). These used the v2 per-sign-flip cost model; `strategy backtest` now charges costs proportional to traded notional, which makes these net figures slightly worse.*
 
-None of the 20 single-stock models beat the prevailing historical-mean baseline OOS (all OOS R² < 0), the canonical Goyal & Welch (2008) result. That is why v3 moved to **cross-sectional** prediction, ranking stocks against each other, where relative forecasts cancel out market noise.
+None of the 20 single-stock models of v2 beat the prevailing historical-mean baseline OOS (all OOS R² < 0), the canonical Goyal & Welch (2008) result. That is why v3 moved to **cross-sectional** prediction, ranking stocks against each other, where relative forecasts cancel out market noise.
 
 **The "Sharpe 1.51 / drawdown −99.99%" bug.** An earlier version reported an AAPL 21-day-horizon XGBoost run with Sharpe 1.51 and max drawdown −99.99%. Both were artifacts of overlapping returns. Each daily row held a 21-day forward return, so compounding every row counted each price move ~21 times, and annualising with √252 inflated the Sharpe by √21. Horizon-aware metrics now score non-overlapping returns: the same predictions give **Sharpe 0.32, max drawdown −43%**. A regression test guards it (`tests/test_strategies.py::test_overlapping_horizon_metrics_not_inflated`).
 
@@ -82,11 +83,11 @@ export FRED_API_KEY=your_key_here
 
 ```bash
 # ── Strategy research (v3) ──
-python run.py alpha list                                  # 21 registered strategies + sources
+python run.py alpha list                                  # active strategies + sources (--all: archived too)
 python run.py alpha backtest --strategy vol_target        # one strategy: dev / holdout / full stats
 python run.py alpha backtest --strategy momentum --param long_short=true --param quantile=0.2
 python run.py alpha sweep                                 # whole suite + grids + report (~10 min)
-python run.py alpha report                                # regenerate docs/research/RESULTS.md
+python run.py alpha report --suite-id suite_v7_main --tag _v7   # regenerate docs/research/RESULTS_v7.md
 python run.py alpha signals --strategy sector_momentum --capital 10000   # today's target book (paper)
 
 # ── Single-stock forecasting (v1/v2) ──
@@ -148,7 +149,7 @@ python run.py migrate
 
 | Command | Description |
 |---------|-------------|
-| `strategy optimize --tickers AAPL,TSLA,MSFT` | Walk-forward model selection per ticker. Writes `results/<TICKER>/strategy_recommendation.yaml`. |
+| `strategy optimize --tickers AAPL,TSLA,MSFT` | Walk-forward model selection per ticker. Writes `./strategy_recommendation.yaml` (one file, all tickers). |
 | `strategy portfolio --tickers AAPL,TSLA,MSFT --allocator signal_weighted` | Construct portfolio from latest predictions using a registered allocator. |
 | `strategy backtest --ticker AAPL --model XGBoost --cost-bps 10` | Realistic backtest with transaction costs. Saves `equity_curve.csv` with gross/net/benchmark values. |
 
@@ -156,11 +157,11 @@ python run.py migrate
 
 | Command | Description |
 |---------|-------------|
-| `alpha list` | Registered strategies with default universe, description and paper |
-| `alpha backtest --strategy NAME [--param k=v ...] [--universe U] [--cost-bps B]` | Backtest one strategy; prints development, holdout and full-period statistics |
-| `alpha sweep [--config configs/alpha/suite.yaml] [--suite-id ID] [--no-sensitivity] [--refresh-data]` | Run every config in the suite, the development-period parameter grids, cost sensitivity, Deflated Sharpe and the rule-based blend; writes `results/alpha/<suite_id>/` and the report |
-| `alpha report [--suite-id ID] [--highlight a,b,c]` | Rebuild `docs/research/RESULTS.md` and figures from a stored suite |
-| `alpha signals --strategy NAME [--capital C] [--cached-data]` | Current target weights and share counts, for paper trading. Places no orders |
+| `alpha list [--all]` | Active strategies with default universe, description and paper (`--all` adds archived ones) |
+| `alpha backtest --strategy NAME [--param k=v ...] [--universe U] [--cost-bps B] [--config SUITE.yaml] [--refresh-data]` | Backtest one strategy; prints development, holdout and full-period statistics |
+| `alpha sweep [--config configs/alpha/suite.yaml] [--suite-id ID] [--no-sensitivity] [--refresh-data] [--report/--no-report] [--report-tag _vN] [--highlight a,b]` | Run every config in the suite, the development-period parameter grids, cost sensitivity, Deflated Sharpe and the rule-based blend; writes `results/alpha/<suite_id>/` and the report |
+| `alpha report [--suite-id ID] [--tag _vN] [--out DIR] [--highlight a,b,c]` | Rebuild `RESULTS{tag}.md` and figures from a stored suite. Without `--suite-id` it uses the latest suite, and without `--tag` it writes `RESULTS.md` (the frozen v3 report), so always pass both for a later suite |
+| `alpha signals --strategy NAME [--param k=v ...] [--capital C] [--cached-data]` | Current target weights and share counts, for paper trading. Places no orders |
 
 ### v2 — Maintenance
 
@@ -177,7 +178,6 @@ results/
 ├── AAPL/
 │   ├── report.html
 │   ├── comparison.csv
-│   ├── strategy_recommendation.yaml      ← written by strategy optimize
 │   ├── optuna_XGBoost.db                 ← Optuna study (SQLite)
 │   ├── XGBoost/
 │   │   ├── h1/
@@ -218,7 +218,7 @@ The `metrics.json` schema (v2):
 
 ---
 
-## Available Models (24)
+## Available Models (23 registered, plus the `ensemble` command)
 
 ### Baseline (3)
 | Name | Description |
@@ -341,6 +341,7 @@ For classification models, set `target: direction`. The target is `sign(close[t+
 |--------|--------------|-----------|----------------|
 | `rmse` | Average prediction error | Lower | Standard |
 | `mae` | Typical prediction error | Lower | Standard |
+| `mape` | Typical error as a percentage of the actual value | Lower | Standard |
 | `r2` | Predictive power | Higher | Standard |
 | `directional_accuracy` | % of days the model correctly called up vs. down | Higher | Standard |
 | `sharpe` | Risk-adjusted return of long/short strategy (horizon-aware: non-overlapping returns, annualised by 252/h) | Higher | Standard |
@@ -391,13 +392,13 @@ For horizon h > 1, row *t* of `y_true` is the return from *t* to *t+h*, so adjac
 
 ### Model Selection
 
-`ModelSelector` reads walk-forward results through the `ResultsStore` interface and selects the best `(model, horizon)` per ticker by a configurable criterion (default: `sharpe`). Selection is strictly OOS-safe.
+`ModelSelector` reads walk-forward results through the `ResultsStore` interface and selects the best `(model, horizon)` per ticker by a configurable criterion (CLI default: `oos_r2`; the class default is `sharpe`). Selection is strictly OOS-safe.
 
 ```bash
 python run.py strategy optimize --tickers AAPL,MSFT --criterion sharpe
 ```
 
-Writes `results/<TICKER>/strategy_recommendation.yaml` — a fully-specified experiment config that can be passed directly to `run --config`.
+Writes `./strategy_recommendation.yaml` — a fully-specified experiment config that can be passed directly to `run --config`.
 
 ### Portfolio Construction
 
@@ -466,16 +467,16 @@ evaluation:
   window_size: 1000      # rolling only
 ```
 
-Each fold re-fits the scaler on train data only. Predictions are aggregated across all folds before metrics are computed. The `step_size` defaults to `max(horizon, 5)` when `horizon > 1` to avoid overlapping test windows.
+Each fold re-fits the scaler on train data only. Predictions are aggregated across all folds before metrics are computed. The `step_size` defaults to 21 sessions (`evaluation.step_size` in the config).
 
 ---
 
 ## Strategy Research Layer (v3)
 
 ```
-data/universe.py        @register_universe("sp500" | "sector_etfs" | "spy") -> PricePanel (cached parquet)
+data/universe.py        @register_universe("sp500" | "sp500_pit" | "sp500_etfs" | "sector_etfs" | "spy") -> PricePanel
 experiments/cross_sectional.py   @register_signal_provider("ml_scores")  walk-forward LightGBM ranker
-strategy/library/       @register_strategy(...)  21 strategies -> target weights
+strategy/library/       @register_strategy(...)  46 strategies (12 archived) -> target weights
 strategy/engine.py      run_backtest(targets, returns, rf, EngineConfig)  drift, costs, borrow, cash yield, lag
 strategy/research.py    SuiteRunner: dev/holdout split, cost grid, parameter grids, DSR, rule-based blend
 evaluation/performance.py   Sharpe inference (PSR, DSR, bootstrap CI), Newey-West alpha, factor regression
@@ -487,14 +488,7 @@ evaluation/alpha_report.py  RESULTS.md + figures
 
 **Universes and survivorship.** `sp500` uses a dated snapshot of current constituents (`data/universes/`) and admits each stock only from its index "date added". Companies that left the index are missing, which biases long-only results upward. The suite measures this bias through `equal_weight`'s factor alpha. `sector_etfs` and `spy` have no survivorship bias.
 
-**Strategies** (`python run.py alpha list` for details):
-
-| Family | Strategies |
-|---|---|
-| SPY timing | `buy_hold`, `trend_sma`, `vol_target`, `trend_vol`, `turn_of_month`, `overnight` |
-| Sector ETFs | `sector_momentum`, `sector_trend` |
-| Stocks, long-only | `equal_weight`, `momentum`, `residual_momentum`, `high_52w`, `low_vol`, `momentum_lowvol`, `ml_ranker` |
-| Stocks, market-neutral | `managed_momentum`, `st_reversal`, `pca_stat_arb` (+ `long_short=true` variants of the long-only ones) |
+**Strategies.** Every active strategy (what it does, why it should work, its results and deployment status) is described in [docs/STRATEGIES.md](docs/STRATEGIES.md); `python run.py alpha list` prints the registry.
 
 **Look-ahead guard.** `tests/test_strategies.py::test_no_lookahead` runs every registered strategy on a full synthetic panel and on the same panel truncated at date *T*, and requires identical weights up to *T*. A new strategy that peeks at future data fails this test.
 
@@ -508,6 +502,7 @@ Stock strategies rank every eligible member of a universe on each rebalance date
 |---|---|---|
 | `sp500` | today's constituents from their add date (biased: no leavers) | ~500 by 2026, fewer earlier |
 | `sp500_pit` | point-in-time membership; leavers included where free prices exist | 231 (2000) → 367 (2015) → ~480 (2025) priced |
+| `sp500_etfs` | `sp500_pit` plus SPY and the 11 sector ETFs (for the news strategies) | as `sp500_pit` + 12 |
 | `sector_etfs`, `spy` | none | 9 / 1 |
 
 What it cannot fix: Yahoo keeps no prices for most delisted companies (≈590 of 760 removed stints), so price coverage of members is 47% in 2000, 68% in 2012 and 79% in 2017. Measured against RSP (the equal-weight S&P 500 ETF, survivor-free), an equal-weight book earned **+2.95%/yr** of excess return on `sp500` and **+2.02%/yr** on `sp500_pit` (2003-06 → 2017). About 1.5%/yr of residual bias is left after RSP's fees and rebalancing, and closing it needs paid delisted data (Norgate, EODHD, Sharadar, CRSP). Long-only strategies are therefore judged by their alpha over `equal_weight` on the *same* universe, which nets out most of the average bias. The engine charges a −30% delisting return when a held name's prices end early (Shumway 1997) and books price gaps when trading resumes.
@@ -517,9 +512,11 @@ What it cannot fix: Yahoo keeps no prices for most delisted companies (≈590 of
 ```
 trading/
 ├── core/      risk.py (stops, breaker, caps; shared with the backtest engine), config.py, orders.py
-├── live/      broker.py (interface + registry), alpaca_broker.py, sim_broker.py, trader.py
+├── live/      broker.py (interface + registry), alpaca_broker.py, sim_broker.py, trader.py, calendar.py
 ├── backtest/  compare.py: a strategy with vs without the risk overlay
-└── deploy/    main.py (CLI), signals.py, production.yaml, launchd/ (this Mac), Dockerfile (cloud VM)
+└── deploy/    main.py (CLI), signals.py, accounts/ (the scheduled accounts), production.yaml (template),
+               research_agent.py, notify.py, scoreboard.py, watchdog.py, golive.py,
+               install_launchd.sh + launchd/ (this Mac), Dockerfile (cloud VM)
 ```
 
 **Timing is identical to the backtest.** At about 15:00 ET the trader computes the strategy's target from data through *yesterday's* close and submits **market-on-close** orders (whole shares; Alpaca takes MOC orders until 15:50 ET). After the close it records fills, and the risk overlay judges the close; any exit it demands trades at the next close. That is the engine's `execution_lag=1`.
@@ -537,9 +534,9 @@ trading/
   - Stale-data and time-window gates stop late or outdated runs.
   - Fat-finger and turnover guards stop oversized orders.
   - Every phase runs at most once per day.
-- **Records.** State is written atomically, and every decision goes to a JSONL journal. Deposits and withdrawals go to a reserve so they are never read as gains or losses.
+- **Records.** Trader state is written atomically, and every decision goes to a JSONL journal. Deposits and withdrawals go to a reserve so they are never read as gains or losses.
 
-**Research agent and trading at the open** (`trading/deploy/research_agent.py`, strategy `news_regime`):
+**Research agent and trading at the open** (`trading/deploy/research_agent.py`, strategies `news_regime` and `news_movers`):
 - **The agent.** Twice per trading day it runs Claude Opus 5.5 through headless Claude Code (`claude -p`, the logged-in subscription, web search and fetch only), with a 05:45 ET morning brief and a 13:45 ET midday brief.
 - **The brief.** It is structured JSON: risk tone, sectors, single stocks, events, and a multi-horizon watchlist carried forward between runs. It also includes a full Markdown report. Everything is saved in `data/research/` and summarised on Discord.
 - **The rule.** A fixed rule turns each brief into positions. The account trades at the open (market-on-open orders, enabled with `schedule.phases: [pre_open, pre_close, post_close]`) and at the close. Rules are in [PREREGISTRATION_news.md](docs/research/PREREGISTRATION_news.md).
@@ -547,11 +544,12 @@ trading/
 - **Commands.**
   - `python -m trading.deploy.research_agent run --kind morning --force` runs a brief now.
   - `python -m trading.deploy.research_agent show` prints the latest brief and the watchlist.
-  - `trading/deploy/install_launchd.sh install` schedules both the trader and the research agent.
+  - `trading/deploy/install_launchd.sh install` installs three jobs: the trader, the research agent and the keep-awake job (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+  - `python -m trading.deploy.main health` checks the last sessions (PASS/FAIL); `scoreboard` prints every account against SPY (posted to Discord on Fridays).
 
 **Slack / Discord notifications** (`trading/deploy/notify.py`). Put an incoming-webhook URL in `TRADING_ALERT_WEBHOOK` in `.secrets.env`; Slack or Discord is detected from the URL.
 - **Alerts:** an aborted run, rejected orders, a stop or circuit-breaker action. Each distinct alert is sent at most once a day.
-- **Digests:** after the pre-close, the orders sent for each account; after the close, each account's equity and day P&L.
+- **Digests:** after each trading phase (pre-open, pre-close), the orders sent for each account; after the close, each account's equity and day P&L.
 - `python -m trading.deploy.main notify-test` sends a test message.
 
 ```bash
@@ -560,12 +558,14 @@ python -m trading.deploy.main run --phase pre-close --dry-run --force-time   # s
 python -m trading.deploy.main backtest-risk          # overlay vs none, development period
 python -m trading.deploy.main notify-test            # check the Slack / Discord webhook
 trading/deploy/install_launchd.sh install            # run every 5 min on this Mac (job decides what is due)
-python -m trading.deploy.main status | kill on | kill off | flow --amount -500
+python -m trading.deploy.main status --config trading/deploy/accounts/<account>.yaml   # also: kill on|off, flow --amount -500, retire status|off
 ```
+
+`production.yaml` is only a template: the scheduled accounts are the files in `trading/deploy/accounts/`. Commands that take `--config` default to the template, so pass the account file explicitly.
 
 Branches, local CI, the deploy checkout and the VM plan: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-On a cloud VM: `docker build -f trading/deploy/Dockerfile -t trader .`, then run it with `--env-file trading/deploy/.secrets.env` and a volume for `trading/state` (the container runs the `daemon` loop).
+On a cloud VM: `docker build -f trading/deploy/Dockerfile -t trader .`, then run it with `--env-file trading/deploy/.secrets.env` and a volume for `trading/state` (the container runs the `daemon` loop). The research agent is not in the container: on a VM it needs its own scheduled job (`python -m trading.deploy.research_agent run --kind auto`, with `claude` logged in), or the news accounts go to cash once their brief is stale.
 
 ## Adding New Components
 
@@ -622,7 +622,7 @@ class MyStrategy(BaseStrategy):
         weights = ...                                                          # date x ticker
         return StrategySignal(sparse_targets(weights, rebalance_mask(panel.close.index, "M")))
 ```
-Import the module in `strategy/library/__init__.py`, then add `- {strategy: my_strategy}` to `configs/alpha/suite.yaml`. The look-ahead test picks it up automatically.
+No import edit is needed: `strategy/library/` imports every module in it. Pre-register the rule in `docs/research/PREREGISTRATION_vN.md`, then add `- {strategy: my_strategy}` to a new `configs/alpha/suite_vN.yaml` (the older suite files are frozen). The look-ahead test picks it up automatically.
 
 ### New universe
 ```python
@@ -689,17 +689,21 @@ The `strategy/` layer reads all experiment results through the `ResultsStore` in
 .venv/bin/python -m pytest tests/ -v
 ```
 
-136 tests — all pass, offline (synthetic data only).
+337 tests, all passing offline (synthetic data only). The table lists the main files.
 
 | Test file | Coverage |
 |-----------|----------|
 | `test_baseline.py` | Baseline model predict/fit |
-| `test_metrics.py` | All 15 metrics including classification |
+| `test_metrics.py` | All 16 metrics including classification |
 | `test_feature_pipeline.py` | Feature shapes, no-leakage, dates |
 | `test_integration.py` | Full pipeline smoke test (4 models) |
 | `test_config.py` | Config validation |
 | `test_cli.py` | CLI command smoke tests |
-| `test_registry.py` | Registry completeness + DAG enforcement |
+| `test_registry.py` | Registry completeness |
+| `test_layers.py` | The dependency DAG (AST check of every import) |
+| `test_trading_pipeline.py`, `test_risk.py`, `test_pre_open_retire.py` | Trader phases, risk overlay, market-on-open, retirement, every account config |
+| `test_news_regime.py`, `test_short_term.py` | Research briefs, the news strategies, big-move detection |
+| `test_notify.py`, `test_ops_monitoring.py` | Discord/Slack notifier, scoreboard, watchdog, health, go-live gate |
 | `test_classification.py` | Direction target, classification metrics, classifier predict/proba |
 | `test_results_store.py` | v1/v2 path detection, filtering, load_predictions/load_metrics |
 | `test_strategies.py` | No-look-ahead check for every strategy, exposure bounds, engine lag/costs/drift/cash/leverage, PSR/DSR/bootstrap, overlapping-horizon regression |

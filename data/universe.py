@@ -17,7 +17,8 @@ Free prices for most delisted companies do not exist, so those stay
 missing (coverage is reported); a paid source with delisted history
 (Norgate, EODHD, Sharadar, CRSP) would close the rest.
 ``sector_etfs`` and ``spy`` have no survivorship bias: every fund listed
-has traded continuously since 1998 / 1993.
+has traded continuously since 1998 / 1993. ``sp500_etfs`` is ``sp500_pit``
+plus SPY and the 11 sector ETFs (the news strategies' universe).
 """
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 # Roadmap: where an edge could still come from
 
-Status after suites v3–v5: 176 trials, no out-of-sample pass. Three near-misses are being paper-traded (see [STRATEGIES.md](STRATEGIES.md)). Public daily-price anomalies on large US stocks are heavily arbitraged.
+Status after suites v3–v7: 181 backtested trials plus 2 forward-only news strategies, no out-of-sample pass. Four near-misses are being paper-traded (see [STRATEGIES.md](STRATEGIES.md)). Public daily-price anomalies on large US stocks are heavily arbitraged.
 
 The ideas below are ordered by how plausibly they lead somewhere new, *given what this framework already does well*: point-in-time data, pre-registration, honest costs, and a live pipeline. Every one plugs in through an existing registry, so the "integration" column names the registry it uses.
 
@@ -55,11 +55,11 @@ Edges there come from calibrated probability models (polls, weather or economic-
 
 ## 4. Engineering upgrades
 
-- **Monitoring dashboard:** daily P&L per account, paper vs backtest tracking error, risk events. It reads the JSONL journals.
+- **Monitoring dashboard:** partly done. `scoreboard`, `health` and the watchdog report P&L, missed runs and alerts; still missing: paper vs backtest tracking error. It reads the JSONL journals.
 - **Alerts:** Slack or Discord webhook. Already supported: set `TRADING_ALERT_WEBHOOK`.
 - **Cloud VM:** the Dockerfile and `daemon` are ready. Move once paper trading is stable, so the Mac sleeping can't miss a run.
-- **Results store:** SQLite behind the `AlphaResultsStore` interface (planned in CLAUDE.md), so cross-suite queries are easy.
-- **CI:** run `pytest` (look-ahead tests included) on every push.
+- **Results store:** SQLite behind the `AlphaResultsStore` interface (CLAUDE.md plans the same for `ResultsStore`), so cross-suite queries are easy.
+- **CI:** done locally: `scripts/ci.sh` (tests, secrets, attribution, behaviour fingerprint) gates every promote to staging. Hosted CI can come back when GitHub Actions minutes are available.
 
 ## Rule for anything new
 

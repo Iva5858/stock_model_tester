@@ -2,7 +2,7 @@
 
 A living reference for every **active** strategy in the registry: what it is, how it trades, why it might work, what the evidence says and where it stands now. `python run.py alpha list` shows the same set; `--all` adds the archived ones.
 
-**Honest status (2026-12-16):** across suites v3–v6 (180 trials), **no strategy has passed out of sample** in any meaningful sense. `credit_timing` (v6) formally passed the timing rule, but by 0.002 Sharpe. Four near-misses (`dividend_increase`, `corr_timing`, `trend_vol_panic`, `credit_timing`) are being **forward paper-traded** with no real money. Nothing here is evidence that a strategy beats SPY.
+**Honest status (2026-12-16):** across suites v3–v7 (181 backtested trials, plus 2 forward-only), **no strategy has passed out of sample** in any meaningful sense. `credit_timing` (v6) formally passed the timing rule, but by 0.002 Sharpe. Four near-misses (`dividend_increase`, `corr_timing`, `trend_vol_panic`, `credit_timing`) are being **forward paper-traded** with no real money. Nothing here is evidence that a strategy beats SPY.
 
 ## How strategies are evaluated
 
@@ -13,16 +13,16 @@ A living reference for every **active** strategy in the registry: what it is, ho
 | Holdout | 2018-01-02 → 2026-12-15, run **once** per suite by `alpha sweep`. |
 | Execution | Signal at close *t*, trade at close *t+1*, earn from *t+2*. Weights drift between rebalances. |
 | Costs | 5 bps one-way (stocks), 2 bps (SPY / sector ETFs); short borrow 50 bps/yr; leverage at T-bill + 100 bps; cash earns the 13-week T-bill. Sharpe is on excess return over T-bills. From v4: −30% delisting return when a held name's prices end early. |
-| Universe | v3 stock strategies ran on `sp500` (today's members, entered at "date added"; **survivorship-biased**). v4/v5 ran on `sp500_pit` (point-in-time membership since 1996, removed names included where free prices exist). SPY and sector-ETF strategies have no survivorship bias. |
-| Pre-registration | v4, v5 and v6 rules, parameters and pass criteria are written down before coding ([v4](research/PREREGISTRATION_v4.md), [v5](research/PREREGISTRATION_v5.md), [v6](research/PREREGISTRATION_v6.md)). v3 was not pre-registered. Changes after results are "Deviations" and count as extra trials. |
+| Universe | v3 stock strategies ran on `sp500` (today's members, entered at "date added"; **survivorship-biased**). v4–v7 ran on `sp500_pit` (point-in-time membership since 1996, removed names included where free prices exist). The news strategies use `sp500_etfs` (`sp500_pit` plus SPY and the 11 sector ETFs). SPY and sector-ETF strategies have no survivorship bias. |
+| Pre-registration | From v4 on, rules, parameters and pass criteria are written down before coding ([v4](research/PREREGISTRATION_v4.md), [v5](research/PREREGISTRATION_v5.md), [v6](research/PREREGISTRATION_v6.md), [v7](research/PREREGISTRATION_v7.md), [news](research/PREREGISTRATION_news.md)). v3 was not pre-registered. Changes after results are "Deviations" and count as extra trials. |
 | Pass criteria (v4+) | **Long-only stock:** holdout alpha vs `equal_weight`, Newey-West t ≥ 2.0, **and** Sharpe above SPY's. **SPY timing:** Sharpe above SPY's **and** max drawdown no worse than SPY's. **Market-neutral:** Sharpe ≥ 0.5 and PSR ≥ 0.95. A pass with development Deflated Sharpe < 0.5 is only "promising, not established". |
-| Multiple testing | 180 backtested trials (v3 156 + v4 13 + v5 7 + v6 4); the best development Sharpe expected from luck alone is **1.10**. `news_regime` (181) and `news_movers` (183) are forward-tested only; `vol_reversal` is trial 182. |
+| Multiple testing | 181 backtested trials (v3 156 + v4 13 + v5 7 + v6 4 + v7 1: `vol_reversal`, trial 182); the best development Sharpe expected from luck alone is **1.10**. `news_regime` (181) and `news_movers` (183) are forward-tested only, so 183 trials in all. |
 
 Benchmark on the holdout: SPY Sharpe 0.59, CAGR 12.9%, max drawdown −34%.
 
 ## Summary
 
-Dev / holdout numbers come from `results/alpha/suite_v{3,4,5,6}_main/configs/<label>/metrics.json`. The suite is in brackets; v3 stock numbers are on the biased `sp500` universe and marked †.
+Dev / holdout numbers come from `results/alpha/suite_v{3,4,5,6,7}_main/configs/<label>/metrics.json`. The suite is in brackets; v3 stock numbers are on the biased `sp500` universe and marked †.
 
 | Strategy | Category | Universe | Rebalance | Dev Sharpe | Holdout Sharpe | Holdout max DD | Status |
 |---|---|---|---|---:|---:|---:|---|

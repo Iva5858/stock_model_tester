@@ -94,7 +94,7 @@ Paper results are evidence that the pipeline works, not that a strategy has an e
    - Delete `TRADING_LIVE_CONFIRM` from `.secrets.env`, or set `broker.mode: paper`. The next run refuses live trading.
    - Run `kill on` to stop trading now.
    - Close positions in the Alpaca dashboard if needed.
-   - `scripts/deploy.sh` with the previous commit's branch restores the earlier code.
+   - To restore earlier code: revert the bad merge on a new branch, promote it with `scripts/promote.sh`, then run `scripts/deploy.sh staging`. (`deploy.sh` only deploys the tip of `staging` or `main`.)
 
 ## Deployment on a cloud VM (next)
 

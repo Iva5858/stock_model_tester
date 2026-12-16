@@ -17,8 +17,12 @@ themes across horizons (daily / weekly / monthly / yearly): it is shown the
 previous watchlist and recent briefs every run, so it tracks what it has been
 watching for months, what is new, and what has resolved.
 
-The agent decides nothing. ``strategy/library/news_regime.py`` turns the
-brief into weights by a fixed, pre-registered rule.
+Since prompt v3 it also classifies the previous session's big movers in
+volatile S&P names (news or no news, drift or reversal expected).
+
+The agent decides nothing. Fixed, pre-registered rules turn the brief into
+weights: ``news_regime`` (``strategy/library/news_regime.py``) and
+``news_movers`` (``strategy/library/short_term.py``).
 """
 from __future__ import annotations
 

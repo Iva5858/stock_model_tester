@@ -35,15 +35,15 @@ These are non-negotiable. The project will grow to v3+ — every shortcut taken 
 ### Registry pattern everywhere
 Every extensible category uses a decorator-based registry. Adding a new instance of anything = one class + one decorator + zero changes elsewhere.
 - Models: `@register("Name")` in `models/base_model.py` — already in place
-- Data loaders: `@register_loader("name")` — add in v2
-- Feature transforms: `@register_transform("name")` — add in v2
+- Data loaders: `@register_loader("name")` in `data/`
+- Feature transforms: `@register_transform("name")` in `features/transforms/`
 - Metrics: `_METRIC_FNS` dict with `task` metadata — extend as needed
-- Allocation strategies: `@register_allocator("name")` — add in v2
-- Cost models: `@register_cost_model("name")` — add in v2
+- Allocation strategies: `@register_allocator("name")` in `strategy/allocators/`
+- Cost models: `@register_cost_model("name")` in `strategy/cost_models/`
 - Strategies (v3): `@register_strategy("name")` in `strategy/library/` — must pass `tests/test_strategies.py::test_no_lookahead`
 - Universes (v3): `@register_universe("name")` in `data/universe.py`
 - Brokers: `@register_broker("name")` in `trading/live/` (`alpaca`, `sim`)
-- Signal providers (v3): `@register_signal_provider("name")` in `experiments/cross_sectional.py` (ML scores a strategy `requires`)
+- Signal providers (v3): `@register_signal_provider("name")` from `experiments/providers.py`; providers live in `experiments/cross_sectional.py` and the auto-discovered `experiments/provider_*.py` (inputs a strategy `requires`)
 
 ### Strict dependency DAG
 No layer may import from a layer above it or from a sibling layer:
@@ -68,7 +68,7 @@ Before adding any import, verify it does not violate this DAG.
 - The `strategy/` layer reads results only through `ResultsStore` interface — never raw file paths.
 
 ### Interface over concrete references
-- `strategy/` code must accept `ResultsStore` (interface), `BaseAllocator` (interface), `BaseCostModel` (interface) — not concrete implementations. This allows swapping `FileResultsStore` → `SQLiteResultsStore` in v3 without touching strategy logic.
+- `strategy/` code must accept `ResultsStore` (interface), `BaseAllocator` (interface), `BaseCostModel` (interface) — not concrete implementations. This allows a future swap of `FileResultsStore` → `SQLiteResultsStore` without touching strategy logic.
 - `Backtester` accepts arrays (`y_true`, `y_pred`, `dates`) — not file paths. The CLI is the only layer that does file I/O.
 
 ### Composable feature pipeline
