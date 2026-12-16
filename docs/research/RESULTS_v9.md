@@ -188,6 +188,31 @@ Full-period Sharpe as the one-way cost per trade rises (bps). Break-even = cost 
 | late_filer_short | -0.03 | -0.03 | -0.04 | -0.06 | -0.10 | -0.17 | 0 |
 | restatement_short | -0.26 | -0.26 | -0.28 | -0.29 | -0.33 | -0.40 | 0 |
 
+## Year by year vs SPY
+
+Calendar-year net return minus SPY's, in percentage points (holdout years shown). "Beat" counts the years with a positive difference. A result carried by one or two years is fragile even when its holdout Sharpe looks good.
+
+| Strategy | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | Beat (dev) | Beat (holdout) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| equal_weight | -3 | -1 | -5 | +1 | +7 | -10 | -13 | -7 | +7 | 13/17 | 3/9 |
+| momentum | -2 | -6 | -5 | -8 | +16 | -13 | +0 | -3 | +12 | 10/17 | 3/9 |
+| restatement_short | +8 | -27 | -17 | -29 | +21 | -23 | -19 | -13 | +1 | 1/14 | 3/9 |
+| late_filer_short | +7 | -27 | -16 | -29 | +20 | -22 | -21 | -16 | +3 | 5/17 | 3/9 |
+| earnings_delay | -5 | -21 | -20 | -32 | +20 | -25 | -23 | -14 | +6 | 2/13 | 2/9 |
+| filing_size_change | +6 | -28 | -18 | -33 | +21 | -25 | -22 | -18 | +0 | 5/17 | 3/9 |
+| short_volume | +2 | -32 | -20 | -39 | +16 | -23 | -23 | -18 | -5 | 0/9 | 2/9 |
+| cash_profitability | +0 | +5 | +16 | +3 | -3 | +2 | -10 | -1 | +0 | 6/8 | 6/9 |
+| piotroski | -1 | -7 | -28 | -0 | -5 | -13 | -13 | -10 | -8 | 5/18 | 0/9 |
+| rd_intensity | +2 | +19 | +7 | +5 | +13 | -11 | -25 | +1 | +74 | 7/8 | 7/9 |
+| claims_timing | +0 | +0 | -27 | -5 | +0 | -2 | +0 | +0 | +0 | 5/18 | 0/9 |
+| yield_curve_timing | +0 | -5 | -3 | +0 | +0 | +0 | +0 | -9 | -6 | 4/18 | 0/9 |
+| cot_timing | +0 | -4 | -12 | -3 | +2 | -7 | -0 | -1 | +0 | 5/18 | 2/9 |
+| lunar | +3 | -17 | -14 | -13 | +19 | -11 | -10 | -15 | -10 | 9/18 | 2/9 |
+| breadth_timing | +2 | -5 | -3 | +0 | -1 | -6 | +0 | -11 | +0 | 2/17 | 1/9 |
+| long_term_reversal | -12 | -15 | -26 | +6 | +20 | -7 | -13 | -19 | +16 | 7/13 | 3/9 |
+| bab | +17 | -28 | -36 | -31 | +26 | -47 | -23 | -28 | -0 | 7/16 | 2/9 |
+| split_drift | -4 | -5 | -4 | -0 | +0 | +8 | -7 | +11 | -1 | 6/18 | 3/9 |
+
 ## Figures
 
 ![equity_curves](figures_v9/equity_curves.png)

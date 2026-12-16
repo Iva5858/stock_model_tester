@@ -312,7 +312,8 @@ All of these face the survivorship test: on the holdout they must beat `equal_we
 - **Evidence:**
   - v9: dev 1.21; holdout **0.81** vs SPY 0.59 (95% CI [0.21, 1.45]), CAGR 21% vs 13%, max DD −35% vs −34%. Alpha vs equal weight t = **2.4**, so it **PASSES** the long-only rule; break-even cost above 40 bps.
   - Full-period FF6 alpha 9.2%/yr (t = 3.4), with loadings on small size (0.23), conservative investment (0.35) and negative momentum (−0.20).
-  - **Why "fragile":** the holdout edge comes mostly from 2026 (+76% vs SPY +2%), a year of large pharma and tech moves in its holdings. One example is Moderna's 177% jump on 2026-08-19, after its Phase 3 melanoma-vaccine result with Merck. On 2018–2025 alone it roughly tied SPY. Its development Deflated Sharpe is 0.59 (below the 0.95 bar) and the book holds only about 18 names, so a few lottery-like wins can carry it.
+  - **Year by year** (vs SPY, percentage points): +2, +19, +7, +5, +13, −11, −25, +1, +74 for 2018–2026. It beat SPY in 7 of 9 holdout years and 7 of 8 development years, so the edge is not one lucky year.
+  - **Why "fragile":** the losing years are deep. 2023–24, the mega-cap tech years, cost 36 points, so on 2018–2025 alone it roughly tied SPY. 2026 (+76% vs SPY +2%) decides the total; it includes Moderna's real 177% jump on 2026-08-19 after its Phase 3 melanoma-vaccine result with Merck. Its development Deflated Sharpe is 0.59 (below the 0.95 bar), and the book holds only about 18 names, so a few large wins move it.
 - **Status:** Pass, paper trading in `rd_intensity_sim.yaml` ($50k simulated, from 2026-12-17). It has no retire rule: a 24%-volatility equity book would hit −5%/−10% on noise, so it is judged against SPY over time like the shadow accounts. Not to be tuned; real money only after a forward record.
 
 ### `dividend_increase` — near-miss, paper trading

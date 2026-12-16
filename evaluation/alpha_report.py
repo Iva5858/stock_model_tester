@@ -83,6 +83,23 @@ def preregistered_verdicts(res: dict, bench: str) -> list[str]:
     return L
 
 
+def yearly_vs_benchmark(nets: dict[str, pd.Series], bench: str) -> pd.DataFrame:
+    """Calendar-year compounded net return of each strategy minus the
+    benchmark's (rows: strategies, columns: years). A year counts only when
+    the strategy has returns in it; the first and last years may be partial."""
+    b = nets[bench]
+    by = (1 + b).groupby(b.index.year).prod() - 1
+    rows = {}
+    for k, r in nets.items():
+        if k == bench:
+            continue
+        r = r.dropna()
+        active = r.ne(0).groupby(r.index.year).any()
+        yr = ((1 + r).groupby(r.index.year).prod() - 1)[active]
+        rows[k] = yr - by.reindex(yr.index)
+    return pd.DataFrame(rows).T.sort_index(axis=1)
+
+
 def build_report(store: AlphaResultsStore, out_dir: Path, suite_id: str | None = None,
                  highlight: list[str] | None = None, tag: str = "") -> Path:
     """Write ``RESULTS{tag}.md`` and ``figures{tag}/`` (tag e.g. "_v4")."""
@@ -221,6 +238,24 @@ def build_report(store: AlphaResultsStore, out_dir: Path, suite_id: str | None =
         cc = res[k]["cost_curve"]
         L.append(f"| {k} | " + " | ".join(_f(cc[str(b)]["full"]) for b in grid) + f" | {_f(be[k], '{:.0f}')} |")
     L.append("")
+
+    yv = yearly_vs_benchmark(nets, bench) if bench in nets else pd.DataFrame()
+    if not yv.empty:
+        hy = int(pd.Timestamp(proto["holdout_start"]).year)
+        hold_cols = [c for c in yv.columns if c >= hy]
+        L.append("## Year by year vs SPY\n")
+        L.append("Calendar-year net return minus SPY's, in percentage points (holdout years shown). "
+                 "\"Beat\" counts the years with a positive difference. A result carried by one or two "
+                 "years is fragile even when its holdout Sharpe looks good.\n")
+        L.append("| Strategy | " + " | ".join(str(c) for c in hold_cols)
+                 + " | Beat (dev) | Beat (holdout) |")
+        L.append("|---|" + "---:|" * (len(hold_cols) + 2))
+        for k in yv.index:
+            row = yv.loc[k]
+            dev, ho = row[[c for c in yv.columns if c < hy]].dropna(), row[hold_cols].dropna()
+            L.append(f"| {k} | " + " | ".join(_f(row[c] * 100, "{:+.0f}") for c in hold_cols)
+                     + f" | {(dev > 0).sum()}/{len(dev)} | {(ho > 0).sum()}/{len(ho)} |")
+        L.append("")
 
     if suite.get("sensitivity"):
         L.append("## Parameter sensitivity (development period only)\n")
