@@ -92,6 +92,24 @@ Dollar-neutral 12-1 momentum (−0.21 gross Sharpe) and low-vol long-short (−0
 4. **Forward test.** Paper-trade `vol_target`, `sector_momentum` and `ml_ranker` from the signals command and compare live fills to the backtest.
 5. **Combinatorially purged cross-validation** (López de Prado 2018) would give a distribution of out-of-sample Sharpe ratios instead of a single holdout.
 
+## 6. Suite v4 (pre-registered, point-in-time universe)
+
+Thirteen new ideas, with rules fixed in [PREREGISTRATION_v4.md](PREREGISTRATION_v4.md), ran once on the 2018+ holdout, on the point-in-time S&P 500 (`sp500_pit`). The full report is in [RESULTS_v4.md](RESULTS_v4.md).
+
+**Verdict: no genuine pass.**
+
+- **Long-only stock books:** all five failed. None had alpha against equal weight better than t = 0.6, and none had a Sharpe above SPY's 0.59. That covers insider buying, earnings drift, fundamentals with ML, quality-value, the dividend month and seasonality.
+- **Market-neutral books:** all had negative holdout Sharpe (earnings drift −0.30, seasonality −0.28, dividend month −0.52).
+- **Market timing:**
+  - `fomc_drift` had a Sharpe of about 0 on the holdout (0.61 in development). The pre-FOMC drift reported by Lucca & Moench (2015) has largely disappeared since publication, as the literature also finds.
+  - `vix_term` lowered max drawdown (−28% vs −34%) but cost Sharpe (0.44 vs 0.59).
+  - `panic_buyer` beat SPY's Sharpe slightly (0.63) but with a deeper drawdown, so it fails.
+- **The one formal "PASS" does not count.** `trend_vol_panic` passed (holdout Sharpe 0.71 vs SPY 0.59, max DD −31% vs −34%). But its rule was designed after seeing the 2020 and 2025 crashes that sit inside this holdout. That was logged as deviation 13 *before* the run, so it is not out-of-sample evidence. Its development Sharpe (0.39) is below plain `trend_vol` (0.63). It goes to forward paper trading only.
+
+**The most instructive result is `quality_value`.** It had the best development record of any strategy tested so far: Sharpe 1.19, and the only Deflated Sharpe above 0.5 (0.59). On the holdout it fell to 0.39, below equal weight. This is the decay McLean & Pontiff (2016) document for published anomalies, and it is why the protocol never trusts the development period alone.
+
+**Running total:** 177 pre-registered or grid trials across v3–v5 and no strategy with out-of-sample evidence of beating SPY after costs. This agrees with Goyal & Welch (2008) and the anomaly-replication literature (Hou, Xue & Zhang 2020).
+
 ## References
 
 Avellaneda & Lee (2010); Bailey & López de Prado (2012, 2014); Barroso & Santa-Clara (2015); Blitz, Huij & Martens (2011); Faber (2007); Frazzini & Pedersen (2014); George & Hwang (2004); Goyal & Welch (2008); Gu, Kelly & Xiu (2020); Jegadeesh & Titman (1993); McLean & Pontiff (2016); Moreira & Muir (2017); Moskowitz, Ooi & Pedersen (2012); Politis & Romano (1994). Full citations sit next to each strategy in `python run.py alpha list` and in RESULTS.md.
