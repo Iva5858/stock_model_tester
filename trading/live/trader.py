@@ -407,11 +407,15 @@ class Trader:
             if stop_errors:
                 self.alert(f"[{self.cfg.account_name}] protective stops: {stop_errors[:5]}")
         events = [e.__dict__ for e in self.risk.events]
-        self.journal.write("post_close", equity=acct.equity, capital=cap, positions=positions,
+        spy = closes.get("SPY") if hasattr(closes, "get") else None
+        spy_close = float(spy) if spy is not None and pd.notna(spy) else None
+        self.journal.write("post_close", date=str(today), equity=acct.equity, capital=cap, spy_close=spy_close,
+                           positions=positions,
                            risk_action=act, risk_events=events, protective_stops=stops)
         if (act["exit"] or act["liquidate"]) and not newly_retired:
             self.alert(f"[{self.cfg.account_name}] risk action for next session: {act}")
-        out = {"status": "done", "risk_action": act, "equity": acct.equity, "capital": cap, "events": events}
+        out = {"status": "done", "date": str(today), "risk_action": act, "equity": acct.equity, "capital": cap,
+               "spy_close": spy_close, "events": events}
         if self.retired():
             out["retired"] = self.retired()
         return out

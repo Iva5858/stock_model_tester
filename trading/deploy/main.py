@@ -77,10 +77,25 @@ def make_notifier(cfg: TradingConfig):
                     state_file=Path(cfg.state_dir) / "notify_state.json")
 
 
+def _log_alert(cfg: TradingConfig, msg: str) -> None:
+    """Every alert is kept per account (alerts.jsonl), even when Discord dedupes it."""
+    try:
+        d = Path(cfg.state_dir) / cfg.account_name
+        d.mkdir(parents=True, exist_ok=True)
+        with (d / "alerts.jsonl").open("a") as f:
+            f.write(json.dumps({"ts": dt.datetime.now().isoformat(timespec="seconds"), "msg": msg}) + "\n")
+    except Exception:
+        log.exception("could not log alert")
+
+
 def make_alert(cfg: TradingConfig):
     """Slack / Discord alert, sent at most once per day per distinct message."""
     notifier = make_notifier(cfg)
-    return lambda msg: notifier.alert(msg)
+
+    def alert(msg: str) -> None:
+        _log_alert(cfg, msg)
+        notifier.alert(msg)
+    return alert
 
 
 def build_trader(cfg: TradingConfig, refresh: bool = True):
@@ -89,6 +104,9 @@ def build_trader(cfg: TradingConfig, refresh: bool = True):
     from trading.live.trader import Trader
 
     b = cfg.broker
+    if b.mode == "live":                       # real money: a clean paper record first
+        from trading.deploy.golive import check_go_live
+        check_go_live(cfg)
     if b.name == "sim":
         broker = get_broker_class("sim")(Path(b.sim_state_file), b.sim_starting_cash)
     else:
@@ -158,16 +176,21 @@ def _cfg(path) -> TradingConfig:
 
 def _run_accounts(paths, phase, dry_run, force_time, quiet_idle=False) -> int:
     from trading.deploy.notify import digest, format_post_close, format_pre_close
+    from trading.deploy.scoreboard import load_equity, metrics, record_equity, since_start_text
     failures = 0
     lines: dict[str, list[str]] = {}
     notifier = None
+    cfgs = []
     for path in paths:
         cfg = _cfg(path)
+        cfgs.append(cfg)
         notifier = notifier or make_notifier(cfg)
         try:
             res = run_once(cfg, phase, dry_run, force_time)
         except PermissionError as e:              # e.g. no Alpaca keys yet: skip, don't alert-spam
             log.info("[%s] skipped: %s", cfg.account_name, e)
+            if "go-live gate" in str(e):           # a live account held back: the owner must know
+                make_alert(cfg)(f"[{cfg.account_name}] {e}")
             res = {"status": "skipped", "reason": str(e)}
         except Exception as e:
             failures += 1
@@ -182,7 +205,12 @@ def _run_accounts(paths, phase, dry_run, force_time, quiet_idle=False) -> int:
                 lines.setdefault(ran, []).append(format_pre_close(cfg.account_name, res))
             elif ran == "post-close" and res.get("status") == "done":
                 prev = notifier.last_equity(cfg.account_name)
-                lines.setdefault(ran, []).append(format_post_close(cfg.account_name, res, prev))
+                since = None
+                if res.get("date") and res.get("capital") is not None:
+                    record_equity(cfg.state_dir, cfg.account_name, res["date"], res["equity"],
+                                  res["capital"], res.get("spy_close"))
+                    since = since_start_text(metrics(load_equity(cfg.state_dir, cfg.account_name)))
+                lines.setdefault(ran, []).append(format_post_close(cfg.account_name, res, prev, since))
                 notifier.remember_equity(cfg.account_name, float(res["equity"]))
         except Exception:                          # formatting must never fail a run
             log.exception("[%s] could not format notification", cfg.account_name)
@@ -191,7 +219,35 @@ def _run_accounts(paths, phase, dry_run, force_time, quiet_idle=False) -> int:
             msg = digest(ran, ls)
             if msg:
                 notifier.send(msg)
+        _weekly_scoreboard(cfgs, notifier)
+        if phase == "auto":
+            _watchdog(cfgs, notifier)
     return failures
+
+
+def _weekly_scoreboard(cfgs, notifier) -> None:
+    """Fridays after the post-close: one scoreboard post per week."""
+    try:
+        from trading.deploy.scoreboard import format_discord, scoreboard, week_key, weekly_post_due
+        from trading.live.calendar import now_et
+        now = now_et()
+        if cfgs and weekly_post_due(now, notifier.get("scoreboard_week")):
+            rows = scoreboard(cfgs[0].state_dir, [c.account_name for c in cfgs])
+            if notifier.send(format_discord(rows, now.date())):
+                notifier.set("scoreboard_week", week_key(now))
+    except Exception:                           # reporting must never fail a run
+        log.exception("weekly scoreboard failed")
+
+
+def _watchdog(cfgs, notifier) -> None:
+    try:
+        from trading.deploy.watchdog import check
+        from trading.live.calendar import is_session, now_et
+        now = now_et()
+        for msg in check(now, cfgs, is_session, heartbeat=Path(cfgs[0].state_dir) / "heartbeat"):
+            notifier.alert(msg, now.date())
+    except Exception:
+        log.exception("watchdog failed")
 
 
 @cli.command()
@@ -218,6 +274,36 @@ def daemon(config_paths, every):
     while True:
         _run_accounts(paths, "auto", dry_run=False, force_time=False, quiet_idle=True)
         time.sleep(every)
+
+
+@cli.command("scoreboard")
+@click.option("--config", "config_paths", multiple=True,
+              help="Account file(s). Default: every *.yaml in trading/deploy/accounts/.")
+@click.option("--post", is_flag=True, help="Also post it to Slack / Discord.")
+def scoreboard_cmd(config_paths, post):
+    """Is it making money? Each account since its start, against SPY over the same days."""
+    from trading.deploy.scoreboard import format_discord, format_table, scoreboard
+    cfgs = [_cfg(p) for p in _account_configs(config_paths)]
+    rows = scoreboard(cfgs[0].state_dir, [c.account_name for c in cfgs])
+    click.echo(format_table(rows))
+    if post:
+        ok = make_notifier(cfgs[0]).send(format_discord(rows))
+        click.echo("posted" if ok else "not posted (no webhook or send failed)")
+
+
+@cli.command()
+@click.option("--config", "config_paths", multiple=True,
+              help="Account file(s). Default: every *.yaml in trading/deploy/accounts/.")
+@click.option("--days", default=5, show_default=True, help="Trading sessions to review.")
+def health(config_paths, days):
+    """Review the last few sessions: phases run, orders, rejects, alerts, errors, briefs."""
+    from trading.deploy.watchdog import health_report
+    from trading.live.calendar import is_session, now_et
+    cfgs = [_cfg(p) for p in _account_configs(config_paths)]
+    text, ok = health_report(cfgs, now_et(), days, is_session)
+    click.echo(text)
+    if not ok:
+        raise SystemExit(1)
 
 
 @cli.command("notify-test")

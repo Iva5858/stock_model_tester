@@ -91,6 +91,16 @@ class RetireConfig:
 
 
 @dataclass
+class GoLiveConfig:
+    """Checked before any real-money broker is built (``broker.mode: live``), on top of
+    the environment confirmation: a paper account must have a clean, long enough record."""
+    #: the paper (or simulated) account whose record qualifies this account; None = live refused
+    paper_record_account: str | None = None
+    min_paper_sessions: int = 21
+    max_paper_drawdown: float = 0.15
+
+
+@dataclass
 class TradingConfig:
     account_name: str = "paper-main"
     broker: BrokerConfig = field(default_factory=BrokerConfig)
@@ -101,6 +111,7 @@ class TradingConfig:
     checks: CheckConfig = field(default_factory=CheckConfig)
     schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
     retire: RetireConfig = field(default_factory=RetireConfig)
+    go_live: GoLiveConfig = field(default_factory=GoLiveConfig)
     state_dir: str = "trading/state"
     alert_webhook_env: str = "TRADING_ALERT_WEBHOOK"
 
@@ -120,6 +131,7 @@ class TradingConfig:
             checks=_strict(CheckConfig, d.get("checks"), "checks"),
             schedule=_strict(ScheduleConfig, d.get("schedule"), "schedule"),
             retire=_strict(RetireConfig, d.get("retire"), "retire"),
+            go_live=_strict(GoLiveConfig, d.get("go_live"), "go_live"),
             state_dir=d.get("state_dir", "trading/state"),
             alert_webhook_env=d.get("alert_webhook_env", "TRADING_ALERT_WEBHOOK"),
         )
@@ -144,6 +156,8 @@ class TradingConfig:
             v = getattr(self.retire, k)
             if v is not None and not 0 < v < 1:
                 raise ValueError(f"retire.{k} must be in (0, 1) or null")
+        if self.go_live.min_paper_sessions < 1 or not 0 < self.go_live.max_paper_drawdown < 1:
+            raise ValueError("go_live.min_paper_sessions must be >= 1 and max_paper_drawdown in (0, 1)")
         if self.risk.max_gross_exposure > 1.0 + 1e-9:
             raise ValueError("leverage (risk.max_gross_exposure > 1) is not allowed in production")
 
