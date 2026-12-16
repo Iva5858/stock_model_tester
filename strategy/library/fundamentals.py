@@ -3,14 +3,15 @@ of ``docs/research/PREREGISTRATION_v4.md``).
 
 The fundamentals themselves are built in ``experiments/provider_fundamentals.py``
 (values usable from the first session after each 10-K's EDGAR filing date);
-these classes only turn them into books.
+these classes only turn them into books. ``magic_formula`` is pre-registered
+in ``docs/research/PREREGISTRATION_v8.md`` (trial 188).
 """
 from __future__ import annotations
 
 import pandas as pd
 
 from .base import (BaseStrategy, StrategySignal, eligible, hold_monthly, quantile_weights, rebalance_mask,
-                   register_strategy, sparse_targets)
+                   register_strategy, sparse_targets, without)
 from .cross_sectional import _book
 
 
@@ -101,3 +102,60 @@ class QualityValue(BaseStrategy):
         score = quality_value_score(inputs["fundamentals"], valid)
         return _book(panel, score, {"quantile": self.params["quantile"], "long_short": False,
                                     "freq": "M"}, valid=valid)
+
+
+MAGIC_EXCLUDED_SECTORS = ("Financials", "Utilities")
+
+
+def magic_formula_picks(ey: pd.Series, roa: pd.Series, ok: pd.Series, sectors: dict,
+                        n: int = 30) -> list[str]:
+    """Greenblatt's rank sum on one date: among ``ok`` names outside Financials and
+    Utilities with earnings yield > 0 and a ROA, rank earnings yield and ROA
+    (1 = best), add the ranks and keep the ``n`` lowest sums (ties: higher yield)."""
+    keep = ok & (ey > 0) & roa.notna()
+    keep &= pd.Series([sectors.get(c) not in MAGIC_EXCLUDED_SECTORS for c in keep.index], index=keep.index)
+    names = keep[keep].index
+    if len(names) == 0:
+        return []
+    e, r = ey[names], roa[names]
+    df = pd.DataFrame({"sum": e.rank(ascending=False) + r.rank(ascending=False), "ey": e})
+    return list(df.sort_values(["sum", "ey"], ascending=[True, False]).index[:n])
+
+
+@register_strategy("magic_formula")
+class MagicFormula(BaseStrategy):
+    description = ("Monthly: outside Financials and Utilities, rank stocks with earnings yield > 0 on "
+                   "earnings yield and on ROA, add the ranks, hold the 30 lowest sums, equal weight "
+                   "(pre-registered v8, trial 188).")
+    reference = ("Greenblatt (2006) 'The Little Book That Beats the Market'; Novy-Marx (2013) 'The Other "
+                 "Side of Value: The Gross Profitability Premium', JFE")
+    default_universe = "sp500_pit"
+    requires = ("fundamentals",)
+    defaults = {"n_names": 30}
+    grid: dict = {}
+
+    @classmethod
+    def example_inputs(cls, panel) -> dict:
+        return {"fundamentals": _synthetic_fundamentals(panel)}
+
+    def generate(self, panel, inputs=None) -> StrategySignal:
+        if not inputs or "fundamentals" not in inputs:
+            raise ValueError("magic_formula needs inputs['fundamentals'] from "
+                             "experiments.provider_fundamentals")
+        idx, cols = panel.close.index, panel.close.columns
+        fund = inputs["fundamentals"]
+        ey = fund["earnings_yield"].reindex(index=idx, columns=cols)
+        roa = fund["roa"].reindex(index=idx, columns=cols)
+        ok = without(eligible(panel))
+        mask = rebalance_mask(idx, "M")
+        targets = pd.DataFrame(float("nan"), index=idx, columns=cols)
+        counts = []
+        for t in idx[mask.to_numpy()]:
+            picks = magic_formula_picks(ey.loc[t], roa.loc[t], ok.loc[t], panel.sectors,
+                                        self.params["n_names"])
+            row = pd.Series(0.0, index=cols)
+            if picks:
+                row[picks] = 1.0 / len(picks)
+            targets.loc[t] = row
+            counts.append(len(picks))
+        return StrategySignal(targets, diagnostics={"avg_names": float(sum(counts) / max(len(counts), 1))})

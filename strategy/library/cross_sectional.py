@@ -7,11 +7,12 @@ survivorship note in ``data/universe.py`` before trusting long-only numbers.
 """
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from .base import (BaseStrategy, StrategySignal, demean_by_group, eligible, inverse_vol,
                    quantile_weights, rebalance_mask, register_strategy, rolling_beta,
-                   sparse_targets)
+                   sparse_targets, without)
 
 
 def _book(panel, score: pd.DataFrame, p: dict, valid: pd.DataFrame | None = None) -> StrategySignal:
@@ -133,3 +134,46 @@ class SectorMomentum(BaseStrategy):
         top = (rank <= p["top_n"]) & score.notna()
         w = top.astype(float).div(top.sum(axis=1).where(lambda s: s > 0), axis=0).fillna(0.0)
         return StrategySignal(sparse_targets(w, rebalance_mask(c.index, p["freq"]) & (top.sum(axis=1) > 0)))
+
+
+@register_strategy("momentum_state")
+class MomentumState(BaseStrategy):
+    description = ("Monthly: hold the registered momentum book (12-1, top decile) when SPY's 24-month "
+                   "return is positive, otherwise the equal_weight book (pre-registered v8, trial 187).")
+    reference = ("Cooper, Gutierrez & Hameed (2004) 'Market States and Momentum', Journal of Finance; "
+                 "Daniel & Moskowitz (2016) 'Momentum Crashes', Journal of Financial Economics")
+    defaults = {"state_window": 504}
+    grid: dict = {}
+
+    def generate(self, panel, inputs=None) -> StrategySignal:
+        spy = panel.close["SPY"]
+        state = spy / spy.shift(self.params["state_window"]) - 1.0
+        up = state > 0                     # NaN (too little history) counts as "not up"
+        mom = Momentum().generate(panel, inputs).targets
+        ew = EqualWeight().generate(panel, inputs).targets
+        targets = pd.DataFrame(np.where(up.to_numpy()[:, None], mom.to_numpy(), ew.to_numpy()),
+                               index=mom.index, columns=mom.columns)
+        mask = rebalance_mask(panel.close.index, "M")
+        return StrategySignal(sparse_targets(targets.fillna(0.0), mask),
+                              diagnostics={"pct_months_momentum": float(up[mask].mean())})
+
+
+@register_strategy("max_lottery")
+class MaxLottery(BaseStrategy):
+    description = ("Monthly, dollar neutral (100% long, 100% short): long the bottom decile of MAX (largest "
+                   "daily return over the last 21 sessions), short the top decile, equal weight "
+                   "(pre-registered v8, trial 189).")
+    reference = ("Bali, Cakici & Whitelaw (2011) 'Maxing Out: Stocks as Lotteries and the Cross-Section "
+                 "of Expected Returns', Journal of Financial Economics")
+    defaults = {"window": 21, "quantile": 0.1}
+    grid: dict = {}
+
+    def generate(self, panel, inputs=None) -> StrategySignal:
+        p = self.params
+        mx = panel.returns("cc").rolling(p["window"], min_periods=p["window"]).max()
+        valid = without(eligible(panel)) & mx.notna()
+        # quantile_weights' long-short book is 0.5 / 0.5; the rule is 1.0 / 1.0
+        w = 2.0 * quantile_weights(-mx, valid, quantile=p["quantile"], long_short=True)
+        mask = rebalance_mask(panel.close.index, "M")
+        return StrategySignal(sparse_targets(w, mask),
+                              diagnostics={"avg_names": float((w[mask] != 0).sum(axis=1).mean())})
