@@ -2,6 +2,7 @@ from .base_loader import BaseLoader, _LOADER_REGISTRY, register_loader, get_load
 from .csv_loader import CSVLoader  # noqa: F401 — triggers @register_loader("csv")
 from .yfinance_loader import YFinanceLoader  # noqa: F401 — triggers @register_loader("yfinance")
 from .fred_loader import FREDLoader  # noqa: F401 — triggers @register_loader("fred")
+from .kalshi import KalshiLoader  # noqa: F401 — triggers @register_loader("kalshi")
 
 
 def get_loader(name: str) -> BaseLoader:

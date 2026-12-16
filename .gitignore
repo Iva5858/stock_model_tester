@@ -19,6 +19,7 @@ data/cache/finra/
 data/cache/wiki/
 data/cache/cftc/
 data/cache/macro/
+data/cache/kalshi/
 
 # trading pipeline: runtime state and secrets
 trading/state/
