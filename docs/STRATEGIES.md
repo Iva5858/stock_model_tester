@@ -91,7 +91,7 @@ Common conventions in the rules below:
 - **What:** An AI research agent reads the news twice a day and writes a structured brief. A fixed rule turns the brief into positions: the index, sector ETFs and single stocks.
 - **How it trades:**
   - **Agent** (`trading/deploy/research_agent.py`): Claude Opus 5.5 through headless Claude Code on the owner's subscription, with web search and fetch only, run by launchd.
-    - **Morning brief (05:45 ET):** overnight markets, futures, global news, today's calendar. Traded at the open with market-on-open orders.
+    - **Morning brief (05:45 ET):** overnight markets and futures; US politics and policy (tariffs, Congress, regulation, elections); geopolitics (wars, US-China, sanctions, energy); global central banks and macro; commodities and supply chains; company news; today's calendar. Traded at the open with market-on-open orders.
     - **Midday brief (13:45 ET):** what changed since the morning. Traded at the close.
     - Each brief has a risk score and confidence, a stand-down flag, scores for all 11 sector ETFs, up to 25 S&P 500 stocks with dated catalysts, events, a full report and sources.
     - A **watchlist** across daily, weekly, monthly and yearly horizons is carried forward every run (new / ongoing / escalating / fading / resolved / dropped), so long-running themes are tracked for months.

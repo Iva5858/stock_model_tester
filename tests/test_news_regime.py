@@ -175,5 +175,6 @@ def test_due_kind_windows(tmp_path, monkeypatch):
 def test_prompt_contains_rules_and_schema_fields():
     from trading.deploy.research_agent import build_prompt
     p = build_prompt("midday", dt.datetime(2026, 12, 17, 14, 0), [], [], ["AAA"])
-    for s in ("MIDDAY", "stand_down", "watchlist", "AAA", "XLRE", "Never invent"):
+    for s in ("MIDDAY", "stand_down", "watchlist", "AAA", "XLRE", "Never invent", "Geopolitics",
+              "tariffs", "Congress", "central banks", "transmission"):
         assert s in p

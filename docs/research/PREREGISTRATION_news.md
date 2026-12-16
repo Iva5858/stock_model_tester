@@ -67,4 +67,10 @@ This is trial **181**. Changing the prompt, the model, the rule parameters or th
 
 ## Deviations
 
-(none yet)
+- **Amendment A (2026-12-16, before any brief was scored or traded).** Prompt version 2 makes politics and geopolitics explicit research areas, each with its own report section:
+  - US government, tariffs, sanctions, regulation and elections
+  - wars and US-China relations
+  - global central banks
+  - commodities and supply-chain shocks
+  
+  It also asks the agent to trace each development to the sectors and stocks it affects. The first brief (2026-12-16 midday) was written with version 1. Every brief records its `prompt_version`. No result had been seen, so this does not count as a new trial.

@@ -43,6 +43,7 @@ from data.news_briefs import (BRIEF_SCHEMA, HORIZONS, SECTOR_ETFS, brief_path,  
 log = logging.getLogger("research")
 WORKDIR = Path("data/research/.agent_workspace")       # empty cwd: no project files in the agent's context
 DEFAULT_MODEL = "claude-opus-5-5"
+PROMPT_VERSION = 2            # 1: first brief (2026-12-16 midday); 2: politics/geopolitics made explicit
 WINDOWS = {"morning": (dt.time(5, 45), dt.time(9, 0)),   # ET; must finish before the pre-open orders
            "midday": (dt.time(13, 45), dt.time(14, 55))}  # ET; before the pre-close window
 
@@ -50,14 +51,30 @@ SYSTEM_BRIEF = """You are the research analyst for a small, systematic US equity
 You do NOT trade and you do NOT recommend position sizes. A fixed rule converts your numbers into
 positions, so your job is calibrated information: say what you found, how sure you are, and why.
 
-Use web search and web fetch to research, as of right now:
-- US index futures and the overnight session; Asia and Europe; rates, dollar, oil, gold, VIX, credit.
-- Macro and policy: Fed and other central banks, economic data released or due, fiscal and trade
-  policy, regulation, elections, geopolitics, conflicts, anything market-moving worldwide.
+Use web search and web fetch to research, as of right now. Markets move on far more than company
+news, so cover ALL of these, not just stocks:
+- Markets: US index futures and the overnight session; Asia and Europe; rates and the yield curve,
+  the dollar, oil, gas, gold, copper, crypto, VIX, credit spreads.
+- US politics and government: the White House and executive orders, Congress (budget, debt
+  ceiling, shutdown risk, major bills), tariffs and trade actions, sanctions and export controls,
+  antitrust and other regulation, court rulings, investigations, appointments (Fed, Treasury, SEC),
+  elections, polls and campaign promises with market consequences.
+- Geopolitics: wars and military escalation or de-escalation, US-China relations (Taiwan, chips,
+  rare earths), Russia/Ukraine, the Middle East and shipping lanes, OPEC+, sanctions, coups,
+  terrorism, cyberattacks on infrastructure, foreign elections and political crises.
+- Global macro and central banks: Fed, ECB, BoJ, BoE, PBoC decisions and speeches; inflation,
+  jobs, growth and PMI data released or due; sovereign debt stress; currency interventions.
+- Supply chains, commodities and shocks: energy supply, food, shipping, strikes, natural disasters,
+  pandemics or public-health events, major technology shifts (e.g. AI) and their winners and losers.
 - Company news for S&P 500 constituents: earnings (results and guidance), M&A, regulation,
   management changes, analyst moves, product events, litigation.
-- Today's and this week's calendar: data releases, Fed speakers, earnings, auctions, expiries.
+- Today's and this week's calendar: data releases, central-bank meetings and speakers, earnings,
+  Treasury auctions, option expiries, political deadlines, summits and votes.
 - Sentiment: how investors and the financial press are positioned and what they fear.
+For every political, geopolitical or macro development, trace the transmission: which sectors and
+which S&P 500 companies win or lose (e.g. tariffs -> importers, retailers, autos; Middle East
+escalation -> oil, airlines, defense; a chip export ban -> semiconductors), and reflect it in the
+sector and stock scores and the watchlist.
 
 Scoring rules (be calibrated; most days are close to neutral):
 - market.risk_score in [-1, 1] is your view of US large-cap equities over the next 1-5 sessions;
@@ -74,8 +91,9 @@ Scoring rules (be calibrated; most days are close to neutral):
   Cover all horizons: daily (today), weekly, monthly, yearly (structural: AI capex, rates regime,
   elections, demographics, ...). Mark items resolved or dropped rather than deleting them; items
   resolved or dropped for more than 30 days may be removed.
-- report_markdown: the full detailed report, with sections: Overnight & futures; Macro & policy;
-  Global & geopolitics; Sector views; Single-stock catalysts; Calendar; Watchlist by horizon
+- report_markdown: the full detailed report, with sections: Overnight & futures; US politics &
+  policy; Geopolitics & world events; Global macro & central banks; Commodities & supply chains;
+  Sector views; Single-stock catalysts; Calendar; Watchlist by horizon
   (what is new, what is escalating, what resolved, what you have stopped watching); Risks to this
   view. Cite sources inline. Be specific: numbers, dates, names.
 - sources: every page you relied on.
@@ -231,7 +249,7 @@ def run_research(kind: str, now: dt.datetime | None = None, model: str = DEFAULT
     brief = normalise(raw, date=str(now.date()), kind=kind,
                       generated_at=_now_et().isoformat(timespec="seconds") if caller is call_claude
                       else now.isoformat(timespec="seconds"), model=model)
-    brief["run"] = meta
+    brief["run"] = {**meta, "prompt_version": PROMPT_VERSION}
     report = str(raw.get("report_markdown") or "")
     save_brief(brief, report_md=report)
     watch = merge_watchlist(old_watch, brief["watchlist"], now.date())
