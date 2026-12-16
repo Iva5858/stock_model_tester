@@ -3,6 +3,8 @@
 #   com.stockpredicting.trader    every account in trading/deploy/accounts/ (every 5 min; Alpaca
 #                                 paper accounts need keys, simulated accounts do not)
 #   com.stockpredicting.research  the news-research agent (every 10 min; needs `claude` logged in)
+#   com.stockpredicting.awake     keeps the Mac awake Mon-Fri 05:35-16:50 (caffeinate; no sudo).
+#                                 Waking it at 05:30 needs one sudo command: scripts/wake_schedule.sh
 #   trading/deploy/install_launchd.sh install | uninstall | status
 # The Mac must be awake 05:45-09:30 and 13:45-16:40 ET on trading days (System Settings ->
 # Battery/Energy: prevent sleep, or `pmset repeat wakeorpoweron MTWRF 14:55:00`
@@ -11,7 +13,7 @@
 # catastrophic stops still protect open positions.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-LABELS="com.stockpredicting.trader com.stockpredicting.research"
+LABELS="com.stockpredicting.trader com.stockpredicting.research com.stockpredicting.awake"
 case "${1:-}" in
   install)
     mkdir -p "$REPO/trading/state" "$HOME/Library/LaunchAgents"
