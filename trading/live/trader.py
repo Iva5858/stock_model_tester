@@ -369,13 +369,13 @@ class Trader:
                 self.risk.register_external_exit(today, sym, "position closed outside the strategy "
                                                              "(broker-side stop?)")
                 self.alert(f"[{self.cfg.account_name}] {sym} closed outside the strategy; cooldown applied")
+        if cap <= 0:                       # before any weights: they are undefined without capital
+            self.alert(f"[{self.cfg.account_name}] strategy sleeve is {cap:,.2f}; check reserve/flows")
+            return {"status": "skipped", "reason": "non-positive sleeve"}
         before = current_weights(self.state.get("positions_before") or {}, closes, cap)
         after = current_weights(positions, closes, cap)
         if traded_today:
             self.risk.on_fill(closes, before, after)
-        if cap <= 0:
-            self.alert(f"[{self.cfg.account_name}] strategy sleeve is {cap:,.2f}; check reserve/flows")
-            return {"status": "skipped", "reason": "non-positive sleeve"}
         act = self.risk.on_close(today, closes, after, cap)
         self.state["pending"] = {"exit": sorted(set(self.state["pending"]["exit"]) | set(act["exit"])),
                                  "liquidate": self.state["pending"]["liquidate"] or act["liquidate"],

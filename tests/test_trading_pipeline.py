@@ -159,6 +159,20 @@ def test_cash_flow_goes_to_reserve(setup):
     assert make().capital(broker.account().equity) == pytest.approx(cap0)
 
 
+
+def test_non_positive_sleeve_alerts_and_skips(setup):
+    """A flow that leaves the sleeve at or below zero must alert and skip the
+    post-close, not crash inside the weight calculation."""
+    w, cfg, broker, make, day, tmp = setup
+    day(1)
+    make().record_flow(50_000)                  # recorded but never deposited: reserve > equity
+    alerts = []
+    w.i = 2
+    broker.clock = dt.datetime.combine(w.days[2].date(), dt.time(16, 30))
+    res = Trader(cfg, broker, w.target, alert_fn=alerts.append).post_close(closes=w.px.loc[w.days[2]])
+    assert res == {"status": "skipped", "reason": "non-positive sleeve"}
+    assert alerts and "sleeve" in alerts[0]
+
 # ── regressions from the second review ────────────────────────────────────────
 def _trader(cfg, broker, target, split_fn=None):
     return Trader(cfg, broker, target, split_fn=split_fn)
