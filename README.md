@@ -485,6 +485,10 @@ experiments/provider_*.py        other signal providers (auto-discovered), e.g. 
     provider_fundamentals.py     "accounting": CbOP, F-score, R&D / market cap from 10-K XBRL
     provider_timing_v9.py        jobless claims, yield curve, CFTC COT positioning (data/cftc_cot.py)
     provider_splits.py           Yahoo split ratios on ex-dates
+    provider_kalshi.py           Kalshi odds: Fed cut/hike odds and expected path (KXFED), recession odds
+data/kalshi.py          @register_loader("kalshi")  Kalshi series, markets and daily candles (public API, 2021+),
+                        cached in data/cache/kalshi/; fee schedule (Kalshi quadratic, Alpaca $0.02/contract).
+                        Prediction-market experiments: docs/research/PREREGISTRATION_pm1.md
 strategy/library/       @register_strategy(...)  70 strategies (23 archived) -> target weights
 strategy/engine.py      run_backtest(targets, returns, rf, EngineConfig)  drift, costs, borrow, cash yield, lag
 strategy/research.py    SuiteRunner: dev/holdout split, cost grid, parameter grids, DSR, rule-based blend
