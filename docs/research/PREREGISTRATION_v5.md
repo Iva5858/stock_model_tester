@@ -45,4 +45,9 @@ A holdout pass with a development-period Deflated Sharpe Ratio below 0.5 is **"p
 
 ## Deviations
 
-(none yet)
+Clarifications made while implementing, before any v5 result was produced.
+
+1. **`corr_timing`, formula notation:** "mean σ_i²" in the denominator means the square of the mean volatility, (mean σ_i)². That is the equal-correlation identity, checked in `tests/test_v5.py`. At least 20 names must have a full window. The book trades the SPY column of the `sp500_pit` panel.
+2. **`earnings_season`, timing:** "E in the next 5 sessions, through E+1" is the *decision* window: target rows are set on sessions E−5 … E+1. With the 1-day lag, the position is held over the closes E−3 … E+2, so the announcement session is inside it. The EAR provider marks an event on d0+1, so d0 is that session minus 1. A name with no observed announcement yet is never picked.
+3. **`dividend_increase`, ex-dates:** an ex-date that is not a session maps to the next session. Amounts are yfinance's split-adjusted cash dividends; special dividends count as dividends (rule applied literally).
+4. **`frog_in_pan`:** returns of exactly 0 count as neither positive nor negative. The "half" is chosen with the median ID among the winners (≤ median is in). At least 5 names are needed to trade.

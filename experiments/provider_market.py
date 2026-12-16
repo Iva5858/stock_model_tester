@@ -35,3 +35,16 @@ def dividend_events(panel, execution_lag: int = 1, **kw):
     events = div.notna().reindex(columns=panel.close.columns, fill_value=False)
     return events, {"n_payers_ever": float(events.any().sum()),
                     "n_events": float(events.sum().sum())}
+
+
+@register_signal_provider("dividend_amounts")
+def dividend_amounts(panel, execution_lag: int = 1, **kw):
+    """Ex-dividend cash amounts per stock (date x ticker, NaN = no ex-date).
+
+    Amounts are declared before the ex-date, so using them on the ex-date is
+    point-in-time. yfinance adjusts amounts for later splits, which rescales
+    every amount of a ticker equally and leaves consecutive ratios unchanged.
+    """
+    tickers = [t for t in panel.close.columns if t != "SPY"]
+    div = load_dividends(tickers)
+    return div, {"n_payers_ever": float(div.notna().any().sum()), "n_events": float(div.notna().sum().sum())}
