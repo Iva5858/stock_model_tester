@@ -1,21 +1,28 @@
-"""The daily trading loop, in two phases that mirror the backtest engine.
+"""The daily trading loop, in phases that mirror the backtest engine.
 
+pre_open (optional, about 9:00-9:27 ET; ``schedule.phases`` must list it)
 pre_close (about 15:00-15:48 ET on a trading day)
     1. refuse if the kill switch is on, the account is blocked, the day is
        not a session, or the phase already ran today;
     2. get the strategy's target from data through the *previous* close
-       (the backtest's ``execution_lag=1``);
-    3. trade only if the strategy rebalanced on that close, or the risk
-       overlay asked for an exit / liquidation / re-sync (as in the engine);
+       (the backtest's ``execution_lag=1``); intraday targets (a morning
+       research brief) carry their own timestamp and trade once;
+    3. trade only if the strategy issued a target newer than the last one
+       traded, or the risk overlay asked for an exit / liquidation / re-sync;
     4. pass the target through ``RiskManager.filter_target`` (state from
        earlier closes only), plan whole-share orders, run fat-finger and
-       turnover checks, cancel stale orders, submit market-on-close orders.
+       turnover checks, cancel stale orders, submit market-on-open (pre-open)
+       or market-on-close (pre-close) orders. Pre-close reconciles this
+       morning's open fills (full, partial or none) before trading.
 
 post_close (after 16:00 ET)
     5. read fills / positions / equity, update entry prices (``on_fill``);
     6. ``RiskManager.on_close`` judges today's close; any exit it demands is
-       stored and executed by tomorrow's pre_close (lag 1, as backtested);
-    7. place broker-side catastrophic stops as a fail-safe; save state.
+       stored and executed by the next trade phase (lag 1, as backtested);
+    7. the hard decommission rule (``retire``): a loss or drawdown beyond the
+       limit retires the account, which liquidates and stays out until a
+       human runs ``retire off``;
+    8. place broker-side catastrophic stops as a fail-safe; save state.
 
 Every step is written to an append-only JSONL journal. This module imports
 only ``trading.core`` and ``trading.live``; the strategy is injected as a
@@ -67,8 +74,10 @@ class Trader:
                  target_fn: Callable[[], TargetSnapshot],
                  closes_fn: Callable[[], pd.Series] | None = None,
                  alert_fn: Callable[[str], None] | None = None,
-                 split_fn: Callable[[list[str], dt.date], dict[str, float]] | None = None):
+                 split_fn: Callable[[list[str], dt.date], dict[str, float]] | None = None,
+                 opens_fn: Callable[[], pd.Series] | None = None):
         self.cfg = cfg
+        self.opens_fn = opens_fn
         self.broker = broker
         self.target_fn = target_fn
         self.closes_fn = closes_fn
@@ -119,33 +128,65 @@ class Trader:
         self._save()
         self.journal.write("cash_flow", amount=amount, reserve=self.state.get("reserve"))
 
-    # ── phase 1 ────────────────────────────────────────────────────────────
+    # ── trade phases (pre-open: market-on-open, pre-close: market-on-close) ──
+    def pre_open(self, dry_run: bool = False, force_time: bool = False) -> dict:
+        """Submit market-on-open orders (opt-in: ``schedule.phases`` has ``pre_open``)."""
+        return self._trade_phase("open", dry_run=dry_run, force_time=force_time)
+
     def pre_close(self, dry_run: bool = False, force_time: bool = False) -> dict:
+        """Submit market-on-close orders."""
+        return self._trade_phase("close", dry_run=dry_run, force_time=force_time)
+
+    def retired(self) -> dict | None:
+        return self.state.get("retired")
+
+    def _trade_phase(self, kind: str, dry_run: bool = False, force_time: bool = False) -> dict:
+        assert kind in ("open", "close")
         ses = self.broker.session()
         today = ses.now_et.date()
         acct_name = self.cfg.account_name
+        phase = f"pre-{kind}"
+        key = f"last_pre_{kind}"
+        tif = "opg" if kind == "open" else "cls"
+        auction = "MOO" if kind == "open" else "MOC"
 
         def stop(reason, level="info", **extra):
-            self.journal.write("pre_close_skipped", reason=reason, **extra)
+            self.journal.write(f"pre_{kind}_skipped", reason=reason, **extra)
             if level == "alert":
-                self.alert(f"[{self.cfg.account_name}] pre-close aborted: {reason}")
-            return {"status": "skipped", "reason": reason, **extra}
+                self.alert(f"[{self.cfg.account_name}] {phase} aborted: {reason}")
+            return {"status": "skipped", "reason": reason, "phase": phase, **extra}
 
         if self.kill_switch_on():
             return stop("kill switch file present", "alert")
         if not ses.is_trading_day:
             return stop("not a trading day")
-        if self.state.get("last_pre_close") == str(today):
+        if self.state.get(key) == str(today):
             return stop("already ran today")
         if not force_time:
-            mins_to_close = (ses.close_et - ses.now_et).total_seconds() / 60
-            if mins_to_close > self.cfg.checks.pre_close_window_start_min:
-                return stop(f"too early ({mins_to_close:.0f} min to close)")
-            if mins_to_close < self.cfg.checks.pre_close_cutoff_min:
-                return stop(f"too late for MOC ({mins_to_close:.0f} min to close)", "alert")
+            c = self.cfg.checks
+            if kind == "open":
+                if ses.open_et is None:
+                    return stop("broker gave no opening time", "alert")
+                mins = (ses.open_et - ses.now_et).total_seconds() / 60
+                start, cutoff = c.pre_open_window_start_min, c.pre_open_cutoff_min
+            else:
+                mins = (ses.close_et - ses.now_et).total_seconds() / 60
+                start, cutoff = c.pre_close_window_start_min, c.pre_close_cutoff_min
+            if mins > start:
+                return stop(f"too early ({mins:.0f} min to the {kind})")
+            if mins < cutoff:
+                return stop(f"too late for {auction} ({mins:.0f} min to the {kind})", "alert")
         acct = self.broker.account()
         if acct.trading_blocked:
             return stop("account blocked by broker", "alert")
+
+        # the simulator fills this morning's market-on-open orders before the close phase
+        if kind == "close" and hasattr(self.broker, "settle_open") and self.broker.has_open("opg", acct_name):
+            opens = self.opens_fn() if self.opens_fn else None
+            if opens is not None and len(opens):
+                rejected = self.broker.settle_open(opens)
+                self.journal.write("sim_open_settled", rejected=rejected)
+                acct = self.broker.account()
 
         snap = self.target_fn()
         if (self.cfg.checks.require_previous_session_data and ses.previous_session is not None
@@ -172,18 +213,25 @@ class Trader:
                 prices[k] = v
         frozen = []                                       # split today and no live price: don't trade it
 
-        # Reconcile with what we held at the last close: splits rescale the
-        # quantity (price must be rescaled too); a vanished long means the
-        # broker-side catastrophic stop fired. Anything else is unexplained.
+        # Reconcile with what we held at the last close (or after this morning's
+        # open orders): splits rescale the quantity (price must be rescaled too);
+        # an open order from today may have filled fully, partly or not at all; a
+        # vanished long means the broker-side catastrophic stop fired. Anything
+        # else is unexplained.
         expected = self.state.get("positions_after_close")
         if expected is not None:
+            opened = self.state.get("open_orders_today") or {}
+            open_deltas = opened.get("deltas", {}) if opened.get("date") == str(today) else {}
             diff = sorted(sym for sym in set(expected) | set(positions)
                           if abs(positions.get(sym, 0.0) - expected.get(sym, 0.0)) > 1e-9)
             splits = self.split_fn([d for d in diff if positions.get(d) and expected.get(d)], today) if diff else {}
             for sym in diff:
                 have, had = positions.get(sym, 0.0), expected.get(sym, 0.0)
                 ratio = splits.get(sym)
-                if had and have and ratio and abs(have - had * ratio) <= max(1.0, 0.01 * have):
+                delta = open_deltas.get(sym)
+                if delta is not None and min(had, had + delta) - 1e-9 <= have <= max(had, had + delta) + 1e-9:
+                    self.journal.write("open_fill_reconciled", symbol=sym, before=had, ordered=delta, qty=have)
+                elif had and have and ratio and abs(have - had * ratio) <= max(1.0, 0.01 * have):
                     if sym not in live:
                         frozen.append(sym)
                     if self.state["split_adjusted"].get(sym) != str(today):
@@ -200,46 +248,64 @@ class Trader:
                                 "(manual trade or unhandled corporate action); reconcile and rerun", "alert")
             self.state["positions_after_close"] = positions
 
-        cur_w = current_weights(positions, prices, cap)
+        cur_w = current_weights(positions, prices, cap) if cap > 0 else pd.Series(dtype=float)
         pending = self.state["pending"]
+        retired = self.retired()
+        if retired:
+            if not any(positions.values()):
+                self.state[key] = str(today)
+                self._save()
+                return stop(f"retired on {retired['date']}: {retired['reason']}")
+            pending["liquidate"] = True                   # still holding: sell everything
         last_traded = self.state.get("last_traded_target_date")
-        # trade any target newer than the last one traded: a missed day does not skip a rebalance
-        rebalance = last_traded is None or snap.decided_at.date() > pd.Timestamp(last_traded).date()
+        # trade any target newer than the last one traded: a missed day does not
+        # skip a rebalance. Full timestamps: an intraday target (06:05) traded at
+        # the open is not traded again at the close, a later one (14:40) is.
+        rebalance = not retired and (last_traded is None or snap.decided_at > pd.Timestamp(last_traded))
         forced = bool(pending["exit"] or pending["liquidate"] or pending["resync"])
         if not (rebalance or forced):
-            self.state["last_pre_close"] = str(today)
+            self.state[key] = str(today)
             self._save()
-            self.journal.write("pre_close_hold", data_through=snap.data_through.date(),
-                               last_rebalance=snap.decided_at.date())
-            return {"status": "hold", "reason": "no rebalance today"}
+            self.journal.write(f"pre_{kind}_hold", data_through=snap.data_through.date(),
+                               last_rebalance=snap.decided_at)
+            return {"status": "hold", "reason": "no rebalance due", "phase": phase}
 
         new = snap.weights.copy() if (rebalance or pending["resync"]) else cur_w.copy()
         if pending["liquidate"]:
             new[:] = 0.0
+            for sym in positions:
+                new[sym] = 0.0
         for name in pending["exit"]:
             new[name] = 0.0
         new = self.risk.filter_target(today, new, cur_w)
         for sym in frozen:                                # hold exactly: no order for it today
             new[sym] = cur_w.get(sym, 0.0)
         try:
+            if cap <= 0:
+                raise OrderCheckError(f"strategy sleeve is {cap:,.2f}")
             orders = plan_orders(new, positions, prices, cap, self.cfg.orders)
             check_orders(orders, cap, self.cfg.orders)
         except OrderCheckError as e:
             return stop(f"order check failed: {e}", "alert")
 
-        record = {"date": str(today), "capital": cap, "equity": acct.equity, "rebalance": rebalance,
-                  "pending": pending, "target": {k: round(v, 5) for k, v in new[new.abs() > 1e-9].items()},
+        record = {"date": str(today), "phase": phase, "capital": cap, "equity": acct.equity,
+                  "rebalance": rebalance, "pending": pending, "decided_at": str(snap.decided_at),
+                  "target": {k: round(v, 5) for k, v in new[new.abs() > 1e-9].items()},
                   "orders": [o.to_dict() for o in orders], "dry_run": dry_run,
                   "live_money": self.broker.is_live_money}
+        if retired:
+            record["retired"] = retired
         if dry_run:
-            self.journal.write("pre_close_dry_run", **record)
+            self.journal.write(f"pre_{kind}_dry_run", **record)
             return {"status": "dry_run", **record}
 
-        # the data refresh can take minutes: re-check the MOC cutoff right before sending
+        # the data refresh can take minutes: re-check the cutoff right before sending
         if not force_time:
             ses2 = self.broker.session()
-            if (ses2.close_et - ses2.now_et).total_seconds() / 60 < self.cfg.checks.pre_close_cutoff_min:
-                return stop("too late for MOC after computing the signal", "alert")
+            ref = ses2.open_et if kind == "open" else ses2.close_et
+            cutoff = self.cfg.checks.pre_open_cutoff_min if kind == "open" else self.cfg.checks.pre_close_cutoff_min
+            if ref is None or (ref - ses2.now_et).total_seconds() / 60 < cutoff:
+                return stop(f"too late for {auction} after computing the signal", "alert")
         cancelled = self.broker.cancel_all(prefix=acct_name)   # only this account's orders and stops
         for _ in range(30):                                      # cancellation is asynchronous
             if not self.broker.open_orders(prefix=acct_name):
@@ -247,18 +313,26 @@ class Trader:
             time.sleep(1)
         else:
             return stop("open orders did not cancel within 30s", "alert")
-        tag = f"{acct_name}-{today:%m%d}-{dt.datetime.now():%H%M%S}"   # unique per attempt
-        self.journal.write("pre_close_submitting", tag=tag, **record)
-        results = self.broker.submit_moc(orders, tag) if orders else []
+        tag = f"{acct_name}-{kind[0]}{today:%m%d}-{dt.datetime.now():%H%M%S}"   # unique per attempt
+        self.journal.write(f"pre_{kind}_submitting", tag=tag, **record)
+        results = self.broker.submit(orders, tag, tif=tif) if orders else []
         errors = [r for r in results if r["error"]]
-        self.state.update(last_pre_close=str(today), positions_before=positions,
-                          pending={"exit": [], "liquidate": False, "resync": False})
+        if self.state.get("positions_before_day") != str(today):   # start-of-day holdings
+            self.state["positions_before"] = positions
+            self.state["positions_before_day"] = str(today)
+        self.state[key] = str(today)
+        self.state["pending"] = {"exit": [], "liquidate": False, "resync": False}
+        if kind == "open":                    # pre-close reconciles the fills against these
+            ok = {r["symbol"] for r in results if not r["error"]}
+            self.state["open_orders_today"] = {
+                "date": str(today),
+                "deltas": {o.symbol: (o.qty if o.side == "buy" else -o.qty) for o in orders if o.symbol in ok}}
         if rebalance:
-            self.state["last_traded_target_date"] = str(snap.decided_at.date())
+            self.state["last_traded_target_date"] = str(snap.decided_at)
         self._save()
-        self.journal.write("pre_close_submitted", cancelled=cancelled, results=results, **record)
+        self.journal.write(f"pre_{kind}_submitted", cancelled=cancelled, results=results, **record)
         if errors:
-            self.alert(f"[{acct_name}] {len(errors)} of {len(results)} orders rejected: "
+            self.alert(f"[{acct_name}] {len(errors)} of {len(results)} {auction} orders rejected: "
                        + "; ".join(f"{e['symbol']}: {e['error']}" for e in errors[:5]))
         return {"status": "submitted", "results": results, **record}
 
@@ -277,13 +351,17 @@ class Trader:
         if closes is None or closes.empty:
             self.alert(f"[{self.cfg.account_name}] post-close: no closing prices")
             return {"status": "skipped", "reason": "no closes"}
-        if hasattr(self.broker, "settle"):          # local simulator: fill today's MOC orders
-            self.broker.settle(closes)
+        if hasattr(self.broker, "settle"):          # local simulator: fill today's MOO/MOC orders
+            opens = self.opens_fn() if self.opens_fn else None
+            rejected = self.broker.settle(closes, opens)
+            if rejected:
+                self.journal.write("sim_orders_rejected", symbols=rejected)
         acct = self.broker.account()
         positions = self.broker.positions()
         cap = self.capital(acct.equity)
         planned_exits = set()
-        if self.state.get("last_pre_close") == str(today):
+        traded_today = str(today) in (self.state.get("last_pre_close"), self.state.get("last_pre_open"))
+        if traded_today:
             planned_exits = {s for s, q in (self.state.get("positions_before") or {}).items()
                              if q and not positions.get(s)}
         for sym in list(self.risk.state.positions):
@@ -293,7 +371,7 @@ class Trader:
                 self.alert(f"[{self.cfg.account_name}] {sym} closed outside the strategy; cooldown applied")
         before = current_weights(self.state.get("positions_before") or {}, closes, cap)
         after = current_weights(positions, closes, cap)
-        if self.state.get("last_pre_close") == str(today):
+        if traded_today:
             self.risk.on_fill(closes, before, after)
         if cap <= 0:
             self.alert(f"[{self.cfg.account_name}] strategy sleeve is {cap:,.2f}; check reserve/flows")
@@ -302,6 +380,9 @@ class Trader:
         self.state["pending"] = {"exit": sorted(set(self.state["pending"]["exit"]) | set(act["exit"])),
                                  "liquidate": self.state["pending"]["liquidate"] or act["liquidate"],
                                  "resync": self.state["pending"]["resync"] or act["resync"]}
+        newly_retired = self._check_retirement(today, cap)
+        if self.retired():
+            self.state["pending"]["liquidate"] = True
         self.state["last_post_close"] = str(today)
         self.state["positions_before"] = positions
         self.state["positions_after_close"] = positions
@@ -328,6 +409,41 @@ class Trader:
         events = [e.__dict__ for e in self.risk.events]
         self.journal.write("post_close", equity=acct.equity, capital=cap, positions=positions,
                            risk_action=act, risk_events=events, protective_stops=stops)
-        if act["exit"] or act["liquidate"]:
+        if (act["exit"] or act["liquidate"]) and not newly_retired:
             self.alert(f"[{self.cfg.account_name}] risk action for next session: {act}")
-        return {"status": "done", "risk_action": act, "equity": acct.equity, "events": events}
+        out = {"status": "done", "risk_action": act, "equity": acct.equity, "capital": cap, "events": events}
+        if self.retired():
+            out["retired"] = self.retired()
+        return out
+
+    # ── hard decommission ──────────────────────────────────────────────────
+    def _check_retirement(self, today: dt.date, cap: float) -> bool:
+        """Track the sleeve's start and peak; retire on a breach. Never un-retires."""
+        r = self.cfg.retire
+        if self.state.get("start_capital") is None:
+            self.state["start_capital"] = cap
+        self.state["peak_capital"] = max(self.state.get("peak_capital") or cap, cap)
+        if self.retired() or (r.max_loss is None and r.max_drawdown is None):
+            return False
+        loss = 1 - cap / self.state["start_capital"]
+        dd = 1 - cap / self.state["peak_capital"]
+        reason = None
+        if r.max_loss is not None and loss >= r.max_loss:
+            reason = f"loss {loss:.1%} from start {self.state['start_capital']:,.0f} (limit {r.max_loss:.0%})"
+        elif r.max_drawdown is not None and dd >= r.max_drawdown:
+            reason = f"drawdown {dd:.1%} from peak {self.state['peak_capital']:,.0f} (limit {r.max_drawdown:.0%})"
+        if reason is None:
+            return False
+        self.state["retired"] = {"date": str(today), "reason": reason, "capital": round(cap, 2)}
+        self.journal.write("retired", **self.state["retired"])
+        self.alert(f"[{self.cfg.account_name}] RETIRED: {reason}. Liquidating at the next trade phase; "
+                   "stays retired until `retire off`.")
+        return True
+
+    def unretire(self, cap: float) -> None:
+        """Human decision only (CLI ``retire off``): clear and restart the loss clock."""
+        was = self.state.pop("retired", None)
+        self.state["start_capital"] = cap
+        self.state["peak_capital"] = cap
+        self._save()
+        self.journal.write("unretired", previous=was, capital=cap)

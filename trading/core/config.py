@@ -66,6 +66,28 @@ class CheckConfig:
     pre_close_window_start_min: int = 60
     pre_close_cutoff_min: int = 12    # Alpaca accepts MOC orders until 15:50 ET
     post_close_delay_min: int = 20
+    #: minutes before the open the pre-open phase may start / must finish
+    pre_open_window_start_min: int = 30
+    pre_open_cutoff_min: int = 3      # Alpaca accepts market-on-open (OPG) orders until 9:28 ET
+
+
+PHASES = ("pre_open", "pre_close", "post_close")
+
+
+@dataclass
+class ScheduleConfig:
+    #: phases this account runs; pre_open (market-on-open orders) is opt-in
+    phases: list = field(default_factory=lambda: ["pre_close", "post_close"])
+
+
+@dataclass
+class RetireConfig:
+    """Hard decommission: once breached the account liquidates and stays retired
+    until a human runs ``retire off``. Fractions of the sleeve; None = off."""
+    #: loss from the sleeve's starting capital (first post-close)
+    max_loss: float | None = None
+    #: drawdown from the sleeve's peak capital
+    max_drawdown: float | None = None
 
 
 @dataclass
@@ -77,6 +99,8 @@ class TradingConfig:
     risk: RiskLimits = field(default_factory=RiskLimits)
     orders: OrderConfig = field(default_factory=OrderConfig)
     checks: CheckConfig = field(default_factory=CheckConfig)
+    schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
+    retire: RetireConfig = field(default_factory=RetireConfig)
     state_dir: str = "trading/state"
     alert_webhook_env: str = "TRADING_ALERT_WEBHOOK"
 
@@ -94,6 +118,8 @@ class TradingConfig:
             risk=RiskLimits.from_dict(d.get("risk")),
             orders=_strict(OrderConfig, d.get("orders"), "orders"),
             checks=_strict(CheckConfig, d.get("checks"), "checks"),
+            schedule=_strict(ScheduleConfig, d.get("schedule"), "schedule"),
+            retire=_strict(RetireConfig, d.get("retire"), "retire"),
             state_dir=d.get("state_dir", "trading/state"),
             alert_webhook_env=d.get("alert_webhook_env", "TRADING_ALERT_WEBHOOK"),
         )
@@ -111,6 +137,13 @@ class TradingConfig:
             raise ValueError("capital.fraction must be in (0, 1]")
         if self.orders.max_order_notional <= 0:
             raise ValueError("orders.max_order_notional must be positive")
+        bad = set(self.schedule.phases) - set(PHASES)
+        if bad or not self.schedule.phases:
+            raise ValueError(f"schedule.phases must be a non-empty subset of {PHASES}; got {self.schedule.phases}")
+        for k in ("max_loss", "max_drawdown"):
+            v = getattr(self.retire, k)
+            if v is not None and not 0 < v < 1:
+                raise ValueError(f"retire.{k} must be in (0, 1) or null")
         if self.risk.max_gross_exposure > 1.0 + 1e-9:
             raise ValueError("leverage (risk.max_gross_exposure > 1) is not allowed in production")
 

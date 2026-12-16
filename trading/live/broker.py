@@ -46,6 +46,7 @@ class SessionInfo:
     now_et: dt.datetime
     close_et: dt.datetime | None
     previous_session: dt.date | None
+    open_et: dt.datetime | None = None
 
 
 class BaseBroker(ABC):
@@ -63,10 +64,15 @@ class BaseBroker(ABC):
     def session(self) -> SessionInfo: ...
 
     @abstractmethod
+    def submit(self, orders: list[OrderIntent], tag: str, tif: str = "cls") -> list[dict]:
+        """Submit auction orders one by one (a rejection does not stop the rest):
+        ``tif="cls"`` market-on-close, ``tif="opg"`` market-on-open. Returns
+        ``[{"symbol", "id", "error"}]``. ``tag`` starts with the account name and
+        is unique per attempt; client order ids derive from it."""
+
     def submit_moc(self, orders: list[OrderIntent], tag: str) -> list[dict]:
-        """Submit market-on-close orders one by one (a rejection does not stop the
-        rest). Returns ``[{"symbol", "id", "error"}]``. ``tag`` starts with the
-        account name and is unique per attempt; client order ids derive from it."""
+        """Market-on-close orders (kept for compatibility)."""
+        return self.submit(orders, tag, tif="cls")
 
     @abstractmethod
     def open_orders(self, prefix: str | None = None) -> list[dict]:

@@ -174,6 +174,7 @@ def format_pre_close(account: str, res: dict) -> str | None:
     if status not in ("submitted", "dry_run"):
         return None
     orders = res.get("orders") or []
+    auction = "MOO" if res.get("phase") == "pre-open" else "MOC"
     mode = "LIVE MONEY" if res.get("live_money") else ("dry run" if status == "dry_run" else "paper")
     buys = [o for o in orders if o["side"] == "buy"]
     sells = [o for o in orders if o["side"] == "sell"]
@@ -182,9 +183,11 @@ def format_pre_close(account: str, res: dict) -> str | None:
     if not orders:
         head += "no orders, holdings already on target"
     else:
-        head += (f"{len(orders)} MOC orders, {len(buys)} buy / {len(sells)} sell, "
+        head += (f"{len(orders)} {auction} orders, {len(buys)} buy / {len(sells)} sell, "
                  f"{_money(gross)} traded on a {_money(res.get('capital', 0))} sleeve")
     lines = [head]
+    if res.get("retired"):
+        lines.append(f"  🪦 retired: liquidating ({res['retired'].get('reason', '')})")
     if res.get("rebalance"):
         lines.append("  rebalance day")
     rejected = [r for r in res.get("results") or [] if r.get("error")]
@@ -209,7 +212,10 @@ def format_post_close(account: str, res: dict, prev_equity: float | None) -> str
         chg = eq - prev_equity
         line += f", day {'+' if chg >= 0 else '−'}{_money(abs(chg))} ({chg / prev_equity:+.2%})"
     act = res.get("risk_action") or {}
-    if act.get("liquidate"):
+    if res.get("retired"):
+        r = res["retired"]
+        line += f"\n  🪦 RETIRED ({r.get('date')}): {r.get('reason')}"
+    elif act.get("liquidate"):
         line += "\n  🛑 risk overlay: liquidate at the next close"
     elif act.get("exit"):
         line += f"\n  ✂️ stop exits next session: {', '.join(act['exit'][:10])}"
@@ -220,6 +226,7 @@ def digest(phase: str, lines: list[str], today: dt.date | None = None) -> str | 
     lines = [ln for ln in lines if ln]
     if not lines:
         return None
-    title = {"pre-close": "📤 Orders for today's close",
+    title = {"pre-open": "🔔 Orders for today's open",
+             "pre-close": "📤 Orders for today's close",
              "post-close": "📊 After the close"}.get(phase, f"Trading run ({phase})")
     return f"{title} · {today or dt.date.today()}\n" + "\n".join(lines)

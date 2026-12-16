@@ -5,6 +5,7 @@
     python -m trading.deploy.main daemon --config ...      # cloud VM / Docker: loop forever
     python -m trading.deploy.main status --config ...
     python -m trading.deploy.main kill on|off --config ...
+    python -m trading.deploy.main retire status|off --config ...    # hard decommission rule
     python -m trading.deploy.main flow --amount -500 --config ...   # record a withdrawal
     python -m trading.deploy.main backtest-risk --config ...        # overlay vs no overlay
     python -m trading.deploy.main notify-test                       # Slack / Discord hookup
@@ -95,8 +96,13 @@ def build_trader(cfg: TradingConfig, refresh: bool = True):
     today = broker.session().now_et.date()
     trader = Trader(cfg, broker, make_target_fn(cfg, today, refresh=refresh),
                     alert_fn=make_alert(cfg), split_fn=splits_today)
-    trader.closes_fn = make_closes_fn(
-        lambda: set(broker.positions()) | {o["symbol"] for o in broker.open_orders()}, today)
+    held = lambda: set(broker.positions()) | {o["symbol"] for o in broker.open_orders()}  # noqa: E731
+    trader.closes_fn = make_closes_fn(held, today)
+    try:                                       # today's opens fill the simulator's market-on-open orders
+        from trading.deploy.signals import make_opens_fn
+        trader.opens_fn = make_opens_fn(held, today)
+    except ImportError:
+        trader.opens_fn = None
     return trader
 
 
@@ -105,11 +111,17 @@ def _due_phase(trader) -> str | None:
     if not ses.is_trading_day:
         return None
     today = str(ses.now_et.date())
-    mins = (ses.close_et - ses.now_et).total_seconds() / 60
     c = trader.cfg.checks
-    if c.pre_close_cutoff_min <= mins <= c.pre_close_window_start_min and trader.state.get("last_pre_close") != today:
+    phases = trader.cfg.schedule.phases
+    if "pre_open" in phases and ses.open_et is not None and trader.state.get("last_pre_open") != today:
+        to_open = (ses.open_et - ses.now_et).total_seconds() / 60
+        if c.pre_open_cutoff_min <= to_open <= c.pre_open_window_start_min:
+            return "pre-open"
+    mins = (ses.close_et - ses.now_et).total_seconds() / 60
+    if ("pre_close" in phases and c.pre_close_cutoff_min <= mins <= c.pre_close_window_start_min
+            and trader.state.get("last_pre_close") != today):
         return "pre-close"
-    if mins <= -c.post_close_delay_min and trader.state.get("last_post_close") != today:
+    if "post_close" in phases and mins <= -c.post_close_delay_min and trader.state.get("last_post_close") != today:
         return "post-close"
     return None
 
@@ -120,6 +132,8 @@ def run_once(cfg: TradingConfig, phase: str, dry_run: bool, force_time: bool) ->
         phase = _due_phase(trader) or "none"
     if phase == "none":
         return {"status": "nothing due", "phase": phase}
+    if phase == "pre-open":
+        return {**trader.pre_open(dry_run=dry_run, force_time=force_time), "phase": phase}
     if phase == "pre-close":
         return {**trader.pre_close(dry_run=dry_run, force_time=force_time), "phase": phase}
     if phase == "post-close":
@@ -164,7 +178,7 @@ def _run_accounts(paths, phase, dry_run, force_time, quiet_idle=False) -> int:
             log.info("[%s] %s", cfg.account_name, json.dumps(res, default=str)[:3000])
         ran = res.get("phase")
         try:
-            if ran == "pre-close":
+            if ran in ("pre-open", "pre-close"):
                 lines.setdefault(ran, []).append(format_pre_close(cfg.account_name, res))
             elif ran == "post-close" and res.get("status") == "done":
                 prev = notifier.last_equity(cfg.account_name)
@@ -183,7 +197,7 @@ def _run_accounts(paths, phase, dry_run, force_time, quiet_idle=False) -> int:
 @cli.command()
 @click.option("--config", "config_paths", multiple=True,
               help="Account file(s). Default: every *.yaml in trading/deploy/accounts/.")
-@click.option("--phase", type=click.Choice(["auto", "pre-close", "post-close"]), default="auto")
+@click.option("--phase", type=click.Choice(["auto", "pre-open", "pre-close", "post-close"]), default="auto")
 @click.option("--dry-run", is_flag=True, help="Compute and log orders; submit nothing.")
 @click.option("--force-time", is_flag=True, help="Ignore the time-of-day window (testing).")
 def run(config_paths, phase, dry_run, force_time):
@@ -239,13 +253,44 @@ def status(config_path):
     st = d / "state.json"
     if st.exists():
         state = json.loads(st.read_text())
-        click.echo(f"last pre-close {state.get('last_pre_close')}  post-close {state.get('last_post_close')}  "
-                   f"pending {state.get('pending')}")
+        click.echo(f"last pre-open {state.get('last_pre_open')}  pre-close {state.get('last_pre_close')}  "
+                   f"post-close {state.get('last_post_close')}  pending {state.get('pending')}")
+        if state.get("retired"):
+            r = state["retired"]
+            click.echo(f"RETIRED on {r['date']}: {r['reason']}  (clear with: retire off)")
     j = d / "journal.jsonl"
     if j.exists():
         for line in j.read_text().splitlines()[-5:]:
             rec = json.loads(line)
             click.echo(f"  {rec['ts']}  {rec['event']}")
+
+
+@cli.command()
+@click.argument("action", type=click.Choice(["status", "off"]))
+@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+def retire(action, config_path):
+    """Hard decommission: 'status' shows it, 'off' clears it (a human decision) and
+    restarts the loss clock from the current sleeve."""
+    cfg = _cfg(config_path)
+    from trading.live import get_broker_class
+    from trading.live.trader import Trader
+    b = cfg.broker
+    broker = (get_broker_class("sim")(Path(b.sim_state_file), b.sim_starting_cash) if b.name == "sim"
+              else get_broker_class(b.name)(mode=b.mode))
+    t = Trader(cfg, broker, target_fn=lambda: None)
+    cap = t.capital(broker.account().equity)
+    r = t.retired()
+    limits = f"limits: max_loss {cfg.retire.max_loss}, max_drawdown {cfg.retire.max_drawdown}"
+    if action == "status":
+        start, peak = t.state.get("start_capital"), t.state.get("peak_capital")
+        click.echo(f"{cfg.account_name}: {'RETIRED ' + r['date'] + ': ' + r['reason'] if r else 'active'}; "
+                   f"sleeve {cap:,.2f}, start {start}, peak {peak}; {limits}")
+        return
+    if not r:
+        click.echo(f"{cfg.account_name} is not retired ({limits})")
+        return
+    t.unretire(cap)
+    click.echo(f"{cfg.account_name} un-retired; loss clock restarts at {cap:,.2f}")
 
 
 @cli.command()

@@ -44,6 +44,19 @@ checks:
   pre_close_window_start_min: 60
   pre_close_cutoff_min: 12
   post_close_delay_min: 20
+  pre_open_window_start_min: 30   # pre-open phase window, minutes before the open
+  pre_open_cutoff_min: 3          # Alpaca accepts market-on-open (OPG) orders until 9:28 ET
+
+schedule:
+  # pre_open (market-on-open orders, ~9:00-9:27 ET) is opt-in, e.g. for a strategy
+  # driven by a morning research brief. Daily close-to-close strategies keep the default.
+  phases: [pre_close, post_close]
+
+retire:
+  # Hard decommission: on a breach the account liquidates at the next trade phase and
+  # stays out until a human runs `retire off`. Fractions of the strategy sleeve; null = off.
+  max_loss: null        # loss from the sleeve's first post-close value, e.g. 0.10
+  max_drawdown: null    # drawdown from the sleeve's peak, e.g. 0.15
 
 state_dir: trading/state
 alert_webhook_env: TRADING_ALERT_WEBHOOK

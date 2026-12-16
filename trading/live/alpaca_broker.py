@@ -70,23 +70,26 @@ class AlpacaBroker(BaseBroker):
         days = {c.date: c for c in cal}
         prev = max((d for d in days if d < today), default=None)
         if today in days:
-            close = days[today].close
-            close = close.replace(tzinfo=None) if close.tzinfo is None else close.astimezone(ET).replace(tzinfo=None)
-            return SessionInfo(True, now, close, prev)
+            def et(t):
+                return t.replace(tzinfo=None) if t.tzinfo is None else t.astimezone(ET).replace(tzinfo=None)
+            return SessionInfo(True, now, et(days[today].close), prev, et(days[today].open))
         return SessionInfo(False, now, None, prev)
 
-    def submit_moc(self, orders: list[OrderIntent], tag: str) -> list[dict]:
+    def submit(self, orders: list[OrderIntent], tag: str, tif: str = "cls") -> list[dict]:
         from alpaca.trading.enums import OrderSide, TimeInForce
         from alpaca.trading.requests import MarketOrderRequest
 
+        tif_enum = {"cls": TimeInForce.CLS, "opg": TimeInForce.OPG}.get(tif)
+        if tif_enum is None:
+            raise ValueError(f"unsupported time in force {tif!r}")
         out = []
         for i, o in enumerate(orders):
             try:
                 if o.qty != int(o.qty):
-                    raise ValueError("MOC orders must be whole shares")
+                    raise ValueError("auction (MOC/MOO) orders must be whole shares")
                 req = MarketOrderRequest(symbol=self._to_alpaca(o.symbol), qty=int(o.qty),
                                          side=OrderSide.BUY if o.side == "buy" else OrderSide.SELL,
-                                         time_in_force=TimeInForce.CLS,
+                                         time_in_force=tif_enum,
                                          client_order_id=f"{tag}-{i}-{o.symbol}"[:48])
                 out.append({"symbol": o.symbol, "id": str(self.client.submit_order(order_data=req).id),
                             "error": None})
