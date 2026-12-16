@@ -13,7 +13,7 @@ from data.sec_fundamentals import (ACCOUNTING_COLUMNS, extract_accounting_record
                                    extract_annual_records)
 from experiments.provider_fundamentals import (FSCORE_FILING_POINTS, accounting_features,  # noqa: E402
                                                accounting_pit, build_accounting_frames)
-from strategy.library.accounting import piotroski_weights  # noqa: E402
+from strategy.library.archive.accounting import piotroski_weights  # noqa: E402
 
 A1, A2 = "0001-10-000001", "0001-11-000002"
 

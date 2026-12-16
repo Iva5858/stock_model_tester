@@ -9,8 +9,8 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from experiments.provider_splits import split_events  # noqa: E402
-from strategy.library.price_anomalies import (BettingAgainstBeta, LongTermReversal, SplitDrift,  # noqa: E402
-                                              bab_weights, fp_beta, long_term_score)
+from strategy.library.archive.price_anomalies import BettingAgainstBeta, bab_weights, fp_beta  # noqa: E402
+from strategy.library.price_anomalies import LongTermReversal, SplitDrift, long_term_score  # noqa: E402
 from tests.test_strategies import SMALL, make_panel  # noqa: E402
 
 

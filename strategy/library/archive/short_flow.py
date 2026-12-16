@@ -5,15 +5,20 @@ The signal (abnormal FINRA short-sale ratio, point in time) is built by the
 class only turns it into a market-neutral book: weekly, long the bottom
 decile (least abnormal shorting) and short the top decile, equal weight,
 50% long / 50% short.
+
+Archived after suite v9: 2018+ holdout Sharpe below 0.30 (rule in docs/research/FINDINGS.md
+section 8). Kept registered so suite v9 stays reproducible; hidden from ``alpha list``
+unless ``--all``.
 """
 from __future__ import annotations
 
-from .base import (BaseStrategy, StrategySignal, eligible, quantile_weights, rebalance_mask,
-                   register_strategy, sparse_targets, without)
+from ..base import (BaseStrategy, StrategySignal, eligible, quantile_weights, rebalance_mask,
+                    register_strategy, sparse_targets, without)
 
 
 @register_strategy("short_volume")
 class ShortVolume(BaseStrategy):
+    archived = True
     description = ("Weekly market-neutral: long the bottom and short the top decile of the abnormal "
                    "FINRA short-sale ratio (5-day minus 63-day mean, through the prior day), equal "
                    "weight, 50/50.")

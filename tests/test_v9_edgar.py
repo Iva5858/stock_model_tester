@@ -14,7 +14,7 @@ from experiments.provider_edgar_events import (delay_states, earnings_delay_fram
                                                event_frame, event_positions, late_filings,
                                                restatement_filings, size_change_frame)
 from strategy.library import get_strategy  # noqa: E402
-from strategy.library.edgar_events import hedged_slot_book  # noqa: E402
+from strategy.library.archive.edgar_events import hedged_slot_book  # noqa: E402
 
 IDX = pd.bdate_range("2010-01-04", "2012-12-31")
 

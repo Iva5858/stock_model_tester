@@ -14,15 +14,19 @@ The event frames come from ``experiments/provider_edgar_events.py``. Event
 books hold 5% slots, at most 20 names per leg (newest events kept, ties to
 the larger signal), hedged with SPY = -(sum of stock weights); target rows
 are written only when the book changes.
+
+Archived after suite v9: 2018+ holdout Sharpe below 0.30 (rule in docs/research/FINDINGS.md
+section 8). Kept registered so suite v9 stays reproducible; hidden from ``alpha list``
+unless ``--all``.
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from .base import HEDGE, BaseStrategy, StrategySignal, eligible, hold_monthly, register_strategy, without
-from .cross_sectional import _book
-from .event_premia import _sessions_since_last, _synthetic_events, most_recent_slots
+from ..base import HEDGE, BaseStrategy, StrategySignal, eligible, hold_monthly, register_strategy, without
+from ..cross_sectional import _book
+from ..event_premia import _sessions_since_last, _synthetic_events, most_recent_slots
 
 
 def hedged_slot_book(long: pd.DataFrame, short: pd.DataFrame, slot: float) -> pd.DataFrame:
@@ -79,6 +83,7 @@ class _ShortAfterEvent(BaseStrategy):
 
 @register_strategy("restatement_short")
 class RestatementShort(_ShortAfterEvent):
+    archived = True
     description = ("Short for 120 sessions after an 8-K / 8-K/A with item 4.02 (non-reliance on "
                    "financial statements), -5% per name, at most 20, each hedged with +5% SPY "
                    "(pre-registered v9, trial 192).")
@@ -92,6 +97,7 @@ class RestatementShort(_ShortAfterEvent):
 
 @register_strategy("late_filer_short")
 class LateFilerShort(_ShortAfterEvent):
+    archived = True
     description = ("Short for 60 sessions after an NT 10-K or NT 10-Q (late-filing notice), -5% per "
                    "name, at most 20, each hedged with +5% SPY (pre-registered v9, trial 193).")
     reference = ("Alford, Jones & Zmijewski (1994) 'Extensions and Violations of the Statutory SEC Form "
@@ -104,6 +110,7 @@ class LateFilerShort(_ShortAfterEvent):
 
 @register_strategy("earnings_delay")
 class EarningsDelay(BaseStrategy):
+    archived = True
     description = ("Short a stock once its earnings release (8-K 2.02) is 5 sessions past the expected "
                    "date (last year's same-quarter release + 364 days) until it reports or 40 sessions "
                    "pass; long 40 sessions after a release >= 5 days early; 5% slots, <= 20 names per "
@@ -150,6 +157,7 @@ class EarningsDelay(BaseStrategy):
 
 @register_strategy("filing_size_change")
 class FilingSizeChange(BaseStrategy):
+    archived = True
     description = ("Monthly: long the bottom quintile and short the top quintile of |ln(10-K size / "
                    "previous 10-K size)| (valid 12 months from the filing session), equal weight, "
                    "50/50 (pre-registered v9, trial 195).")
