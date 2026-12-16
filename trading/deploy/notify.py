@@ -70,7 +70,7 @@ def _default_post(url: str, payload: dict):
 class Notifier:
     def __init__(self, url: str | None, state_file: Path | str | None = None,
                  post: Callable[[str, dict], object] | None = None,
-                 username: str = "stock-predicting"):
+                 username: str = "Jordan"):
         self.url = url
         self.kind = webhook_kind(url)
         self.state_file = Path(state_file) if state_file else None

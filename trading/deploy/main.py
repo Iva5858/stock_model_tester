@@ -215,7 +215,7 @@ def notify_test(config_path):
     n = make_notifier(cfg)
     if not n.enabled:
         raise click.ClickException(f"{cfg.alert_webhook_env} is not set in {SECRETS}")
-    ok = n.send(f"✅ stock-predicting is connected ({n.kind}). Alerts and daily digests will post here.")
+    ok = n.send(f"✅ Jordan here, connected via {n.kind}. Alerts and daily trading digests will post in this channel.")
     click.echo(f"sent to {n.kind}" if ok else "failed: see the log line above")
     if not ok:
         raise SystemExit(1)
