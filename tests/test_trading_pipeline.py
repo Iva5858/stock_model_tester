@@ -69,6 +69,10 @@ def test_every_account_config_loads():
     for f, cfg in zip(files, cfgs):
         get_strategy(cfg.strategy.name)
         assert cfg.broker.mode == "paper", f.name
+    exempt = {"SPY", "XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY", "XLC", "XLRE"}
+    template = TradingConfig.load(files[0].parent.parent / "production.yaml")
+    for f, cfg in zip(files + [Path("production.yaml")], cfgs + [template]):
+        assert set(cfg.risk.exempt_from_position_cap) == exempt, f.name   # SPY + all 11 sector ETFs
     names = [c.account_name for c in cfgs]
     assert len(set(names)) == len(names)
     sims = [c.broker.sim_state_file for c in cfgs if c.broker.name == "sim"]

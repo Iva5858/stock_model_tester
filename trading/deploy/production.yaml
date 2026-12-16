@@ -22,7 +22,7 @@ risk:
   trailing_stop: null
   stop_cooldown: 21
   max_position_weight: 0.10       # single stocks; SPY is exempt below
-  exempt_from_position_cap: [SPY, XLB, XLE, XLF, XLI, XLK, XLP, XLU, XLV, XLY]
+  exempt_from_position_cap: [SPY, XLB, XLE, XLF, XLI, XLK, XLP, XLU, XLV, XLY, XLC, XLRE]
   max_gross_exposure: 1.0         # no leverage (enforced)
   max_net_exposure: 1.0
   portfolio_drawdown_limit: 0.25  # circuit breaker: all cash for breaker_cooldown sessions
