@@ -1,6 +1,6 @@
-# Pre-registration v10: more alternative data and published anomalies (trials 208–218)
+# Pre-registration v10: more alternative data and published anomalies (trials 208–217)
 
-Written 2026-12-16, before any v10 code or result, right after suite v9. The owner asked for more ideas. This suite adds eleven:
+Written 2026-12-16, before any v10 code or result, right after suite v9. The owner asked for more ideas. This suite adds ten:
 - **Two calendar and macro timing rules:** the FOMC cycle, oil.
 - **A robustness check of v9's only pass:** a broader R&D book.
 - **Three more accounting anomalies:** gross profitability, asset growth, accruals.
