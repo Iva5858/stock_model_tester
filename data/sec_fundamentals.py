@@ -434,14 +434,16 @@ def point_in_time_records(records: pd.DataFrame, fields=VALUE_FIELDS,
 # ── Bulk loading ─────────────────────────────────────────────────────────────
 
 def _load_records(tickers: list[str], path: Path, marker_name: str, extract,
-                  refresh: bool) -> pd.DataFrame:
+                  refresh: bool, refetch: bool | None = None) -> pd.DataFrame:
     """Per-filing records from ``extract(companyfacts)`` for ``tickers``.
 
     Cached as one compact parquet at ``path``; company facts JSONs are cached
     per CIK. Tickers missing from the compact cache are fetched; ``refresh``
     refetches all. Predecessor CIKs fill the years before the registrant's own
-    first annual report.
+    first annual report. ``refetch=False`` rebuilds the records from the cached
+    company facts without downloading them again (default: same as ``refresh``).
     """
+    refetch = refresh if refetch is None else refetch
     cached = pd.DataFrame()
     if path.exists() and not refresh:
         cached = pd.read_parquet(path)
@@ -459,7 +461,7 @@ def _load_records(tickers: list[str], path: Path, marker_name: str, extract,
                 logger.warning("No SEC CIK for %s", t)
                 continue
             try:
-                cf = fetch_companyfacts(cik, refresh=refresh)
+                cf = fetch_companyfacts(cik, refresh=refetch)
             except Exception as exc:  # keep going; report at the end
                 logger.warning("companyfacts %s (CIK %s) failed: %s", t, cik, exc)
                 continue
@@ -468,7 +470,7 @@ def _load_records(tickers: list[str], path: Path, marker_name: str, extract,
             rec = extract(cf).assign(cik=cik)
             first_own = rec["filed"].min() if not rec.empty else pd.Timestamp.max
             for pcik in PREDECESSOR_CIKS.get(t, ()):
-                pcf = fetch_companyfacts(pcik, refresh=refresh)
+                pcf = fetch_companyfacts(pcik, refresh=refetch)
                 if pcf is None:
                     continue
                 prec = extract(pcf)
@@ -494,10 +496,11 @@ def load_fundamentals(tickers: list[str], refresh: bool = False) -> pd.DataFrame
     return _load_records(tickers, COMPACT_PATH, "fundamentals_tickers.json", extract_annual_records, refresh)
 
 
-def load_accounting(tickers: list[str], refresh: bool = False) -> pd.DataFrame:
-    """Annual filing records with the v9 accounting columns (own cache file)."""
+def load_accounting(tickers: list[str], refresh: bool = False, refetch: bool | None = None) -> pd.DataFrame:
+    """Annual filing records with the v9 accounting columns (own cache file).
+    ``refetch=False`` rebuilds them from the company facts already cached."""
     return _load_records(tickers, ACCOUNTING_PATH, "accounting_tickers.json", extract_accounting_records,
-                         refresh)
+                         refresh, refetch)
 
 
 def load_price_actions(tickers: list[str], start: str = "2007-01-01", end: str | None = None,

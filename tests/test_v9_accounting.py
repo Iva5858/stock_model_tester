@@ -244,3 +244,16 @@ def test_piotroski_book_value_filter_score_cap_and_spy():
     fs2 = pd.DataFrame(9.0, index=idx, columns=bm2.columns)
     w2 = piotroski_weights(bm2, fs2, bm2.notna()).iloc[0]
     assert (w2 > 0).sum() == 12 and w2.sum() == pytest.approx(1.0)
+
+
+def test_accounting_rebuild_does_not_refetch_company_facts(tmp_path, monkeypatch):
+    """A refresh rebuilds the accounting records from company facts that the
+    ``fundamentals`` refresh has just downloaded, instead of fetching them twice."""
+    import data.sec_fundamentals as sf
+    calls = []
+    monkeypatch.setattr(sf, "SEC_CACHE", tmp_path)
+    monkeypatch.setattr(sf, "ticker_to_cik", lambda refresh=False: {"AAA": 1})
+    monkeypatch.setattr(sf, "fetch_companyfacts", lambda cik, refresh=False: calls.append(refresh))
+    sf.load_accounting(["AAA"], refresh=True, refetch=False)
+    sf.load_accounting(["AAA"], refresh=True)
+    assert calls == [False, True]

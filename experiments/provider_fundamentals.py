@@ -332,8 +332,10 @@ def accounting(panel, execution_lag: int = 1, refresh: bool = False,
     fund, _ = fundamentals(panel, execution_lag=execution_lag, refresh=refresh)
     c = panel.close
     tickers = [t for t in c.columns if t != "SPY"]
-    records = load_accounting(tickers, refresh=refresh)
-    close_unadj, splits = load_price_actions(tickers, refresh=refresh)
+    # ``fundamentals`` has just re-downloaded the company facts and price actions
+    # when refreshing: rebuild from those caches instead of fetching them twice.
+    records = load_accounting(tickers, refresh=refresh, refetch=False)
+    close_unadj, splits = load_price_actions(tickers, refresh=False)
     frames = build_accounting_frames(c.index, c.columns, records, c, close_unadj, splits,
                                      fund["share_issuance"])
     frames["book_to_market"] = fund["book_to_market"]
