@@ -486,6 +486,55 @@ evaluation/alpha_report.py  RESULTS.md + figures
 
 ---
 
+## Universe and Survivorship Bias
+
+Stock strategies rank every eligible member of a universe on each rebalance date and hold the top group (and, when market-neutral, short the bottom group). The default stock universe is **`sp500_pit`**: the S&P 500 *as it was on each date* since 1996 (membership from the open [fja05680/sp500](https://github.com/fja05680/sp500) dataset, stored in `data/universes/`). Names that later left the index are included while they were members, and every name drops out on its removal date. A guard drops stints whose ticker was later reused by another company.
+
+| Universe | Survivorship | Members/day |
+|---|---|---|
+| `sp500` | today's constituents from their add date (biased: no leavers) | ~500 by 2026, fewer earlier |
+| `sp500_pit` | point-in-time membership; leavers included where free prices exist | 231 (2000) → 367 (2015) → ~480 (2025) priced |
+| `sector_etfs`, `spy` | none | 9 / 1 |
+
+What it cannot fix: Yahoo keeps no prices for most delisted companies (≈590 of 760 removed stints), so price coverage of members is 47% in 2000, 68% in 2012 and 79% in 2017. Measured against RSP (the equal-weight S&P 500 ETF, survivor-free), an equal-weight book earned **+2.95%/yr** of excess return on `sp500` and **+2.02%/yr** on `sp500_pit` (2003-06 → 2017). About 1.5%/yr of residual bias is left after RSP's fees and rebalancing, and closing it needs paid delisted data (Norgate, EODHD, Sharadar, CRSP). Long-only strategies are therefore judged by their alpha over `equal_weight` on the *same* universe, which nets out most of the average bias. The engine charges a −30% delisting return when a held name's prices end early (Shumway 1997) and books price gaps when trading resumes.
+
+## Production Trading (`trading/`)
+
+```
+trading/
+├── core/      risk.py (stops, breaker, caps; shared with the backtest engine), config.py, orders.py
+├── live/      broker.py (interface + registry), alpaca_broker.py, sim_broker.py, trader.py
+├── backtest/  compare.py: a strategy with vs without the risk overlay
+└── deploy/    main.py (CLI), signals.py, production.yaml, launchd/ (this Mac), Dockerfile (cloud VM)
+```
+
+**Timing is identical to the backtest.** At about 15:00 ET the trader computes the strategy's target from data through *yesterday's* close and submits **market-on-close** orders (whole shares; Alpaca takes MOC orders until 15:50 ET). After the close it records fills, and the risk overlay judges the close; any exit it demands trades at the next close. That is the engine's `execution_lag=1`.
+
+**Safety**
+- **Paper by default.** Real money needs `broker.mode: live` *and* `TRADING_LIVE_CONFIRM=I_ACCEPT_REAL_MONEY_RISK` in the environment.
+- **Risk limits**, all backtested in [docs/research/RISK_OVERLAY.md](docs/research/RISK_OVERLAY.md):
+  - per-name 15% stop with a 21-session cooldown
+  - 25% drawdown circuit breaker
+  - 5% daily-loss halt on increases
+  - position, gross and net caps; leverage is refused
+- **Broker-side protection.** A GTC catastrophic stop (−30%) protects positions if this machine is down.
+- **Run guards.**
+  - A kill-switch file blocks new orders.
+  - Stale-data and time-window gates stop late or outdated runs.
+  - Fat-finger and turnover guards stop oversized orders.
+  - Every phase runs at most once per day.
+- **Records.** State is written atomically, and every decision goes to a JSONL journal. Deposits and withdrawals go to a reserve so they are never read as gains or losses.
+
+```bash
+cp trading/deploy/.secrets.env.example trading/deploy/.secrets.env   # add Alpaca *paper* keys
+python -m trading.deploy.main run --phase pre-close --dry-run --force-time   # see the orders it would send
+python -m trading.deploy.main backtest-risk          # overlay vs none, development period
+trading/deploy/install_launchd.sh install            # run every 5 min on this Mac (job decides what is due)
+python -m trading.deploy.main status | kill on | kill off | flow --amount -500
+```
+
+On a cloud VM: `docker build -f trading/deploy/Dockerfile -t trader .`, then run it with `--env-file trading/deploy/.secrets.env` and a volume for `trading/state` (the container runs the `daemon` loop).
+
 ## Adding New Components
 
 ### New model
