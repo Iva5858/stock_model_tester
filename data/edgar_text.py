@@ -49,7 +49,8 @@ DOC_RETRIES = 2
 CFO_PHRASE = re.compile(r"(?:chief|principal) financial officer", re.IGNORECASE)
 CFO_STEMS = ("resign", "terminat", "depart", "step down", "stepping down", "will leave", "retire")
 #: a stem starts a word ("terminat" matches "termination", not "determination")
-STEM_RE = re.compile(r"\b(?:" + "|".join(re.escape(s) for s in CFO_STEMS) + ")", re.IGNORECASE)
+STEM_RE = re.compile(r"\b(?:" + "|".join("depart(?!ment)" if s == "depart" else re.escape(s) for s in CFO_STEMS)
+                     + ")", re.IGNORECASE)   # "depart" must not match "department" (v10 deviation)
 CFO_DISTANCE = 200
 #: the item 5.02 caption ("Departure of Directors or Certain Officers; ...", before
 #: 2006 "... or Principal Officers") is in every 5.02 filing, appointment-only ones

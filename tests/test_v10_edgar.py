@@ -276,3 +276,10 @@ def test_hedged_short_60_sessions_restart_and_cap(name, inp):
     assert w[["A", "B", "C"]].iloc[330].tolist() == pytest.approx([-0.05, -0.05, 0.0])
     assert w["A"].iloc[389] == pytest.approx(-0.05) and w["A"].iloc[390] == 0
     assert np.allclose(w.sum(axis=1), 0.0)    # each short hedged with +5% SPY
+
+
+def test_depart_stem_does_not_match_department_but_retirement_still_counts():
+    from data.edgar_text import is_cfo_departure
+    assert not is_cfo_departure("Our Chief Financial Officer leads the finance department.")
+    assert is_cfo_departure("The Chief Financial Officer will depart the Company on May 1.")
+    assert is_cfo_departure("announced his retirement as Chief Financial Officer")
