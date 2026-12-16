@@ -54,7 +54,9 @@ ITEM = "2.02"
 _last_request = [0.0]
 
 
-def _get_json(url: str, retries: int = 4) -> dict:
+def _get(url: str, retries: int = 4):
+    """GET ``url`` from SEC at <= ``MAX_RPS`` requests a second, retrying with
+    backoff; returns the ``requests`` response (HTTP 200)."""
     import requests
 
     for attempt in range(retries):
@@ -70,12 +72,16 @@ def _get_json(url: str, retries: int = 4) -> dict:
             time.sleep(2 ** attempt)
             continue
         if r.status_code == 200:
-            return r.json()
+            return r
         if r.status_code == 404:
             raise FileNotFoundError(url)
         logger.warning("SEC %s -> HTTP %s, retrying", url, r.status_code)
         time.sleep(2 ** (attempt + 1))
     raise RuntimeError(f"SEC request kept failing: {url}")
+
+
+def _get_json(url: str, retries: int = 4) -> dict:
+    return _get(url, retries).json()
 
 
 def _cached_json(url: str, path: Path, refresh: bool) -> dict:
