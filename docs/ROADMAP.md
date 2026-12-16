@@ -1,6 +1,6 @@
 # Roadmap: where an edge could still come from
 
-Status after suites v3–v9: 205 backtested trials plus 2 forward-only news strategies. One fragile pre-registered pass (`rd_intensity`, v9) and six near-misses are being paper-traded (see [STRATEGIES.md](STRATEGIES.md)). Public daily-price anomalies on large US stocks are heavily arbitraged.
+Status after suites v3–v10: 215 backtested trials plus 2 forward-only news strategies. One fragile pre-registered pass (`rd_intensity`, v9) and nine near-misses are being paper-traded. From v11, strategies pass on the nine-check scorecard ([PASS_STANDARD.md](research/PASS_STANDARD.md)). Next: two prediction-market experiments (Kalshi contracts as an asset; their odds as stock signals), each with its own pre-registration (see [STRATEGIES.md](STRATEGIES.md)). Public daily-price anomalies on large US stocks are heavily arbitraged.
 
 The concrete, paper-by-paper idea backlog (what is in suite v9, the next free-data candidates, LLM forward tests, paid-data ideas) is in [research/IDEAS.md](research/IDEAS.md). The themes below are ordered by how plausibly they lead somewhere new, *given what this framework already does well*: point-in-time data, pre-registration, honest costs, and a live pipeline. Every one plugs in through an existing registry, so the "integration" column names the registry it uses.
 

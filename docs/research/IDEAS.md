@@ -7,7 +7,7 @@ A living list of strategy ideas for the research loop. Each row gives:
 
 An idea becomes a trial only when it is pre-registered in a `PREREGISTRATION_vN.md` and run once through the suite sweep. Last updated 2026-12-16, after suite v9 (205 backtested trials; one fragile pass, `rd_intensity`).
 
-## What 205 trials taught us (read before adding ideas)
+## What 215 trials taught us (read before adding ideas)
 
 - **Price-only daily anomalies on large US stocks are arbitraged away.** Momentum, reversal, low-vol, 52-week high, seasonality, overnight, lottery and lead-lag all failed or decayed on the 2018+ holdout. McLean & Pontiff (2016) and Chen & Zimmermann (2022) say the same: post-publication returns roughly halve, and halve again once microcaps are removed.
 - **SPY timing rules mostly trade drawdown for Sharpe.** The near-misses (`credit_timing`, `corr_timing`, `trend_vol_panic`) cut drawdowns but match SPY's Sharpe at best.
@@ -41,20 +41,15 @@ Outcome:
 | 206 | `bab` | Betting against beta (Frazzini & Pedersen 2014) | prices |
 | 207 | `split_drift` | Drift after forward splits (Ikenberry, Rankine & Stice 1996) | Yahoo splits |
 
-## Next candidates (free data, could be built in a v10)
+## Next candidates (free data, could be built in a v11)
 
-Ordered by prior plausibility × ease.
+Ordered by prior plausibility × ease. Tested in v10 and removed from this list: the FOMC cycle, oil, Wikipedia attention, CFO departures and SEC comment letters (all failed; see [FINDINGS §14](FINDINGS.md)).
 
 | Idea | Evidence | Data | Notes |
 |---|---|---|---|
-| **FOMC cycle**: stocks earn their premium in even weeks of the FOMC cycle (weeks 0, 2, 4, 6 after a meeting) | Cieslak, Morse & Vissing-Jorgensen (2019), JF | FOMC dates (`fomc_days` provider exists) | SPY timing, computed in advance. Different from the archived `fomc_drift`, which used only the pre-meeting day. |
-| **Oil leads stocks**: monthly oil price changes predict stock returns negatively with a lag | Driesprong, Jacobsen & Maat (2008), JFE | FRED DCOILWTICO (free) | SPY timing. Investors underreact to oil news. |
 | **Industries lead the market**: returns of some industries (retail, metals, finance) predict the market | Hong, Torous & Valkanov (2007), JFE | sector ETFs or sector-average returns | SPY timing, monthly. |
-| **Wikipedia attention**: rising page views predict higher short-term returns (weekly long-short) | Moat et al. (2013), Sci. Rep.; Pyun (2025, SSRN); Behrendt, Peter & Zimmermann (2020) | Wikimedia pageviews API (free, July 2015+) | The development period is short (2015–2017). Ticker-to-article mapping via Wikidata SPARQL (P249). |
 | **Congressional leaders' trades**: leadership trades are profitable, rank-and-file trades are not | Wei & Zhou (NBER); Belmont & Sacerdote; Chen & Sacerdote (2026, "uninformed retail") | House/Senate STOCK Act disclosures (free, 2012+) | Evidence is mixed. Test only leadership trades, with disclosure-date timing (up to 45 days late). |
-| **CFO/CEO departures** (8-K item 5.02): an abrupt CFO exit is bad news | Mian (2001); Bushman et al. | EDGAR submissions (already cached for v9) | Item 5.02 also covers director changes, so the departure itself needs the filing text. That costs one fetch per event. |
 | **Auditor changes** (8-K 4.01) and dismissals | Whisenant et al.; Schwartz & Soo (1996) | EDGAR | Rare events in large caps. |
-| **SEC comment letters** (CORRESP/UPLOAD): firms under review underperform; insiders sell during reviews | Dechow, Lawrence & Ryans (2016), TAR | EDGAR submissions | Letters are released at least 20 business days after the review ends, so use the release date. |
 | **Activist 13D filings** | Brav, Jiang, Partnoy & Thomas (2008): +7% around the filing, *no drift after* | EDGAR | Low prior for a post-filing buy; the move happens at or before the filing. |
 | **Product recalls** (NHTSA vehicles, FDA drugs and devices): negative drift after large recalls | Jarrell & Peltzman (1985); Dranove & Olsen (1994) | NHTSA and openFDA APIs (free) | Needs a company-name-to-ticker map. |
 | **FDA approvals and clinical-trial readouts** | Sharma & Lacey (2004) | openFDA, ClinicalTrials.gov (free) | Health-care sector only, event study. |
@@ -75,7 +70,7 @@ Ordered by prior plausibility × ease.
 
 | Idea | Why | Notes |
 |---|---|---|
-| **R&D intensity, broader and within-industry** | `rd_intensity` passed but is concentrated (about 18 names) and driven by 2026. | Test it on top quintile, sector-neutral and R&D-capital (5-year amortised R&D stock, Lev & Sougiannis 1996) versions to see whether the effect is broad. Its forward record in `rd_intensity_sim` comes first. |
+| **R&D intensity, within-industry and R&D capital** | `rd_intensity` passed but is concentrated (about 18 names) and driven by 2026. The top-quintile version (`rd_broad`, v10) was a near-miss (t = 1.98). | Sector-neutral and R&D-capital (5-year amortised R&D stock, Lev & Sougiannis 1996) versions remain. The forward records of `rd_intensity_sim` and `rd_broad_sim` come first. |
 | **10-K text similarity** (real Lazy Prices) | The size proxy failed because exhibits dominate. | Needs the main 10-K document text (see below). |
 
 ## LLM-assisted ideas (forward test only, like `news_regime`)

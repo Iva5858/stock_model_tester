@@ -1,6 +1,6 @@
 # Equity Strategy Research Platform
 
-A Python research platform for testing stock-market strategies **honestly**: 34 active equity strategies (46 registered, 12 of them archived), a walk-forward machine-learning stock ranker, and 23 single-stock forecasting models, all run through one protocol. That protocol includes realistic trading costs, a one-day execution lag, an untouched holdout period, survivorship-bias measurement and multiple-testing correction.
+A Python research platform for testing stock-market strategies **honestly**: 53 active equity strategies (80 registered, 27 of them archived), a walk-forward machine-learning stock ranker, and 23 single-stock forecasting models, all run through one protocol. That protocol includes realistic trading costs, a one-day execution lag, an untouched holdout period, survivorship-bias measurement and multiple-testing correction.
 
 **What it found (2018–2026 holdout, net of costs):** no strategy beat buy-and-hold SPY's Sharpe ratio by a statistically meaningful margin. Volatility targeting matched SPY's risk-adjusted return with **−20% max drawdown instead of −34%**. The ML ranker's predictive signal is real (monthly rank IC t = 3.2) but has **decayed by ~75% since 2006–11**. Full write-up: **[docs/research/FINDINGS.md](docs/research/FINDINGS.md)**; all tables: [docs/research/RESULTS.md](docs/research/RESULTS.md).
 
@@ -38,12 +38,14 @@ Twenty-four more ideas had their rules, parameters and pass criteria written dow
   - `corr_timing`: ties SPY's Sharpe with a smaller drawdown.
   - `trend_vol_panic`: a holdout-informed variant (its rule was written after the 2018+ holdout had been seen), so it counts as paper trading only.
   - `credit_timing` (v6): Sharpe 0.59 vs 0.59, max drawdown −22% vs −34%. It formally passes the timing rule, but by 0.002 Sharpe.
-- **205 backtested trials in total** (plus 2 forward-only news strategies). The luck bar for the best development Sharpe is 1.13.
+- **215 backtested trials in total** (plus 2 forward-only news strategies). The luck bar for the best development Sharpe is 1.18.
 - **v7, short-term trades in volatile stocks:** `vol_reversal` (buy sharp drops, 5-day hold) failed: holdout Sharpe 0.35, max drawdown −57%. `news_movers` adds a research-agent news filter and is forward-tested only. See [FINDINGS §10](docs/research/FINDINGS.md).
 - **v8, eight more published anomalies** (peer momentum, size lead-lag, Friday earnings drift, momentum after up markets, magic formula, MAX lottery, option-expiration week, Halloween): no pass and no near-miss. The best, `size_lead_lag`, had a holdout Sharpe of 0.56 vs SPY's 0.59 with alpha vs equal weight t = 0.9. Four were archived. See [FINDINGS §11](docs/research/FINDINGS.md).
 - **v9, sixteen alternative-data rules** (EDGAR filing events, FINRA short volume, XBRL accounting, jobless claims, yield curve, CFTC positioning, lunar, breadth, long-term reversal, betting against beta, split drift): **the first pre-registered pass, `rd_intensity`** (long the top decile of R&D / market cap: holdout Sharpe 0.81 vs 0.59, alpha vs equal weight t = 2.4). It is fragile: 2026 carries the result, it holds about 18 names, and its development DSR is 0.59. `yield_curve_timing` and `breadth_timing` are near-misses. All three are paper-traded in simulation; seven others were archived. See [FINDINGS §12](docs/research/FINDINGS.md).
+- **v10, ten more rules** (FOMC cycle, oil, broader R&D, gross profitability, asset growth, accruals, CFO departures, SEC comment letters, the pre-earnings premium, Wikipedia attention): **no pass**. Near-misses: `rd_broad` (the top quintile of R&D / market cap, alpha vs equal weight t = 1.98, just short of 2.0), `low_accruals` (t = 1.5) and `oil_timing` (Sharpe 0.55 vs 0.59). All three are paper-traded in simulation; four others were archived. See [FINDINGS §14](docs/research/FINDINGS.md).
+- **From v11 the nine-check scorecard is the pass standard** (WINNER / PROMISING tiers, [PASS_STANDARD.md](docs/research/PASS_STANDARD.md)). Rescoring every earlier strategy found no WINNER and two PROMISING (`rd_intensity`, `trend_vol_panic`). See [FINDINGS §13](docs/research/FINDINGS.md).
 
-See [FINDINGS §6–12](docs/research/FINDINGS.md).
+See [FINDINGS §6–14](docs/research/FINDINGS.md).
 
 ### Single-stock forecasting (v1/v2)
 
@@ -485,7 +487,7 @@ experiments/provider_*.py        other signal providers (auto-discovered), e.g. 
     provider_fundamentals.py     "accounting": CbOP, F-score, R&D / market cap from 10-K XBRL
     provider_timing_v9.py        jobless claims, yield curve, CFTC COT positioning (data/cftc_cot.py)
     provider_splits.py           Yahoo split ratios on ex-dates
-strategy/library/       @register_strategy(...)  70 strategies (23 archived) -> target weights
+strategy/library/       @register_strategy(...)  80 strategies (27 archived) -> target weights
 strategy/engine.py      run_backtest(targets, returns, rf, EngineConfig)  drift, costs, borrow, cash yield, lag
 strategy/research.py    SuiteRunner: dev/holdout split, cost grid, parameter grids, DSR, rule-based blend
 evaluation/performance.py   Sharpe inference (PSR, DSR, bootstrap CI), Newey-West alpha, factor regression

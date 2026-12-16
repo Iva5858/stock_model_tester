@@ -278,6 +278,39 @@ From suite v11, a strategy passes on the nine-check robustness scorecard, not on
 
 The rank correlation with the holdout result is 0.61 for the dev score, against 0.53 for dev Sharpe alone. So, as pre-registered, the scorecard picks better on both measures. Its picks still did not beat SPY on average; its two "hits" (`credit_timing`, `cash_profitability`) only tied it. The scorecard is good at rejecting losers, not at finding winners: 8% of the strategies it rejected beat SPY, against 29% of those it chose. With 68 strategies this is evidence, not proof. It supports making the standard stricter, and it supports the plan of judging any survivor on forward paper trading.
 
+## 14. Suite v10 (pre-registered): ten more rules, no pass
+
+Trials 208–217, pre-registered in [PREREGISTRATION_v10.md](PREREGISTRATION_v10.md), with implementation readings logged as deviations before the single run. The report is in [RESULTS_v10.md](RESULTS_v10.md). v10 is judged by the v4 rule; the v11 scorecard tiers are shown alongside as description. Holdout benchmark: SPY Sharpe 0.59, max drawdown −34%.
+
+| Strategy | Category | Dev Sharpe | Holdout Sharpe | Holdout max DD | Key test | Scorecard | Verdict |
+|---|---|---:|---:|---:|---|---:|---|
+| rd_broad | long-only | 1.11 | 0.71 | −33% | alpha vs equal weight t = 1.98 | 6/9 | **Near-miss** |
+| low_accruals | long-only | 0.88 | 0.63 | −44% | t = 1.5 | 2/9 | **Near-miss** |
+| asset_growth | long-only | 1.05 | 0.42 | −43% | t = −0.4 | 2/9 | Fail |
+| wiki_attention | long-only | 1.05 (2016–17) | 0.40 | −39% | t = −0.7 | 1/9 | Fail |
+| gross_profitability | long-only | 0.97 | 0.38 | −39% | t = −0.5 | 2/9 | Fail |
+| earnings_premium | long-only | 0.28 | 0.12 | −47% | t = −2.1 | 0/9 | Fail, archived |
+| oil_timing | SPY timing | 0.28 | 0.55 | −34% | Sharpe 0.04 below SPY | 3/9 | **Near-miss** |
+| fomc_cycle | SPY timing | 0.64 | 0.14 | −24% | Sharpe 0.45 below SPY | 2/9 | Fail, archived |
+| comment_letter_short | market-neutral | −0.85 | −0.09 | −25% | PSR 0.39 | 0/9 | Fail, archived |
+| cfo_departure | market-neutral | −0.61 | −0.17 | −24% | PSR 0.31 | 0/9 | Fail, archived |
+
+**The R&D effect survives a broader book, barely.** `rd_broad` holds the top quintile (about 40 names) instead of the top decile. It kept most of `rd_intensity`'s edge (holdout 0.71, FF6 alpha 5.6%/yr, t = 2.8), beat SPY in 7 of 9 holdout years and missed the alpha bar by 0.02. It shares `rd_intensity`'s 2023–24 losses and its 2026 win, and it was chosen after that pass with the holdout disclosed, so it is a robustness check, not independent evidence.
+
+**Accounting anomalies decayed again.** Gross profitability, asset growth and accruals all had development Sharpes near 1 (2010–17) and lost most of it after 2018. This is the same pattern as `cash_profitability`, `payout_yield` and `sue_drift`. `low_accruals` held on best, and is a near-miss.
+
+**The calendar and attention effects did not hold.**
+- The FOMC-cycle rule (Cieslak, Morse & Vissing-Jorgensen 2019) beat SPY in 1 of 9 holdout years.
+- The pre-earnings premium lost to equal weight (t = −2.1).
+- Wikipedia attention was close to SPY until 2022, then fell behind (last 3 years Sharpe 0.13). It turned over 18× a year.
+- `oil_timing` is a near-miss only by the 0.05 Sharpe band. Unlike the other timing near-misses, it did not even cut the drawdown.
+
+**The EDGAR text events had no drift.** The CFO-departure classifier read 8-K text (about 63% precision on a spot check), and the comment-letter book shorted after SEC review letters became public. Both lost money, as the v9 filing-event books did.
+
+**Running total:** 215 backtested trials across v3–v10, plus 2 forward-only: 217 in all. The luck bar for the best development Sharpe is now **1.18**. Still one fragile pre-registered pass (`rd_intensity`). Near-misses on paper: nine.
+
+With v10 added to the cross-suite scorecard (78 strategies), the development-only selection test from §13 still favours the scorecard: 30% of its picks beat SPY in the holdout against 18% for development Sharpe alone, with a rank correlation of 0.57 against 0.51. Still no WINNER, and the two PROMISING strategies are unchanged.
+
 ## References
 
 Avellaneda & Lee (2010); Bailey & López de Prado (2012, 2014); Barroso & Santa-Clara (2015); Blitz, Huij & Martens (2011); Faber (2007); Frazzini & Pedersen (2014); George & Hwang (2004); Goyal & Welch (2008); Gu, Kelly & Xiu (2020); Jegadeesh & Titman (1993); McLean & Pontiff (2016); Moreira & Muir (2017); Moskowitz, Ooi & Pedersen (2012); Politis & Romano (1994). Full citations sit next to each strategy in `python run.py alpha list` and in RESULTS.md.
