@@ -214,6 +214,49 @@ Eight rules that use only data already in the pipeline: prices, the v4 `earnings
 
 **Running total:** 189 backtested trials across v3–v8 (v8 is trials 184–191), plus 2 forward-only (`news_regime`, `news_movers`): 191 in all. The luck bar for the best development Sharpe is now **1.09**. No development Sharpe in v8 came near it (best 0.76), and every v8 dev DSR is below 0.2. Still no strategy has out-of-sample evidence of beating SPY after costs.
 
+## 12. Suite v9 (pre-registered): alternative data with frictions
+
+Sixteen rules built on data that is costly to collect or clean, scraped from free public sources:
+- SEC EDGAR filing metadata (2.3M filings, with a new point-in-time ticker-to-CIK map);
+- FINRA's daily short-sale volume files (4,368 days since 2009);
+- deeper 10-K XBRL accounting;
+- FRED jobless claims and the yield curve, and the CFTC Commitments of Traders;
+- a lunar calendar, market breadth, and long-horizon price anomalies.
+
+Rules are in [PREREGISTRATION_v9.md](PREREGISTRATION_v9.md), written before any code, with implementation readings logged as deviations before the single run. The report is in [RESULTS_v9.md](RESULTS_v9.md). Holdout benchmark: SPY Sharpe 0.59, max drawdown −34%.
+
+| Strategy | Category | Dev Sharpe | Holdout Sharpe | Holdout max DD | Key test | Verdict |
+|---|---|---:|---:|---:|---|---|
+| rd_intensity | long-only | 1.21 | 0.81 | −35% | alpha vs equal weight t = 2.4 | **Pass (fragile)** |
+| cash_profitability | long-only | 1.03 | 0.59 | −31% | t = 1.1 | Fail |
+| split_drift | long-only | 0.28 | 0.54 | −36% | t = 0.8 | Fail |
+| long_term_reversal | long-only | 0.46 | 0.30 | −56% | t = −1.0 | Fail |
+| piotroski | long-only | 0.32 | 0.14 | −48% | t = −2.2 | Fail, archived |
+| yield_curve_timing | SPY timing | 0.37 | 0.57 | −24% | Sharpe 0.02 below SPY | **Near-miss** |
+| breadth_timing | SPY timing | 0.41 | 0.57 | −21% | Sharpe 0.02 below SPY | **Near-miss** |
+| cot_timing | SPY timing | 0.30 | 0.53 | −24% | Sharpe 0.06 below SPY | Fail |
+| claims_timing | SPY timing | 0.45 | 0.42 | −34% | alpha vs SPY t = −2.1 | Fail |
+| lunar | SPY timing | 0.31 | 0.33 | −20% | about SPY's Sharpe at half exposure | Fail |
+| restatement_short | market-neutral | −0.48 | 0.26 | −2% | PSR 0.79 | Fail, archived |
+| late_filer_short | market-neutral | −0.09 | 0.06 | −7% | PSR 0.57 | Fail, archived |
+| earnings_delay | market-neutral | −0.31 | −0.12 | −18% | PSR 0.36 | Fail, archived |
+| filing_size_change | market-neutral | −0.13 | −0.60 | −6% | PSR 0.04 | Fail, archived |
+| short_volume | market-neutral | −0.79 | −1.26 | −19% | alpha −4.4% (t −3.8) | Fail, archived |
+| bab | market-neutral | 0.19 | −0.22 | −54% | PSR 0.26 | Fail, archived |
+
+**The first pre-registered pass, and why it is fragile.** `rd_intensity` (long the top decile of R&D / market cap) met both long-only conditions: alpha vs equal weight t = 2.4 and Sharpe 0.81 vs 0.59, with a full-period FF6 alpha of 9.2%/yr (t = 3.4) and costs that barely matter (2.7× turnover). Three things keep it from counting as established evidence:
+1. **One year carries it.** The holdout gain comes mostly from 2026 (+76% vs SPY +2%), including Moderna's 177% jump on 2026-08-19 after its Phase 3 melanoma-vaccine result with Merck. That move is real (checked against news coverage), not a data error. On 2018–2025 alone the strategy roughly tied SPY.
+2. **It is concentrated.** About 18 equal-weighted names, mostly pharma, biotech and semiconductors, so a few large wins can decide the result.
+3. **Multiple testing.** Its development Sharpe of 1.21 is above the luck bar (1.13), but its development Deflated Sharpe is 0.59, below the 0.95 bar, and the XBRL data limits the development period to 2010–2017.
+
+It goes to simulated paper trading (`rd_intensity_sim`), not to money. The economic story is the strongest in the suite: accounting expenses R&D, so R&D-heavy firms look expensive on earnings, and the literature finds that the market under-values that investment (Chan, Lakonishok & Sougiannis 2001).
+
+**The timing rules again cut drawdowns, not Sharpe.** `yield_curve_timing` and `breadth_timing` both reached 0.57 against SPY's 0.59, with drawdowns of −24% and −21% vs −34%, so they are pre-registered near-misses and join the shadow accounts. This is the same pattern as `credit_timing`, `corr_timing` and `trend_vol_panic`. The yield-curve rule rests on only four episodes. `claims_timing` de-risked after the 2020 crash and missed the rebound. The moon did nothing.
+
+**Every market-neutral book failed, and `short_volume` failed in the wrong direction.** The FINRA abnormal short-volume book lost in both periods, with a holdout alpha of −4.4% (t −3.8). This is the strongest *reversed* signal in 205 trials. FINRA's off-exchange "short" volume is mostly market makers selling short to fill buyers' orders, so a jump in it marks buying pressure rather than informed shorting. That supports reading it as a retail-flow signal, which could be pre-registered in the opposite direction in a later suite and would count as a new trial (its development period showed the same sign). The EDGAR event books had too few events in large caps (0–3 restatements a year after 2008). The 10-K size proxy for "lazy prices" was noise, because sizes include exhibits and the 2009–11 XBRL roll-out. `bab` lost as low-beta stocks lagged in the 2018+ bull market.
+
+**Running total:** 205 backtested trials across v3–v9 (v9 is trials 192–207), plus 2 forward-only (`news_regime`, `news_movers`): 207 in all. The luck bar for the best development Sharpe is now **1.13**. One pre-registered pass (`rd_intensity`), labelled fragile for the reasons above.
+
 ## References
 
 Avellaneda & Lee (2010); Bailey & López de Prado (2012, 2014); Barroso & Santa-Clara (2015); Blitz, Huij & Martens (2011); Faber (2007); Frazzini & Pedersen (2014); George & Hwang (2004); Goyal & Welch (2008); Gu, Kelly & Xiu (2020); Jegadeesh & Titman (1993); McLean & Pontiff (2016); Moreira & Muir (2017); Moskowitz, Ooi & Pedersen (2012); Politis & Romano (1994). Full citations sit next to each strategy in `python run.py alpha list` and in RESULTS.md.

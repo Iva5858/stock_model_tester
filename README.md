@@ -38,11 +38,12 @@ Twenty-four more ideas had their rules, parameters and pass criteria written dow
   - `corr_timing`: ties SPY's Sharpe with a smaller drawdown.
   - `trend_vol_panic`: a holdout-informed variant (its rule was written after the 2018+ holdout had been seen), so it counts as paper trading only.
   - `credit_timing` (v6): Sharpe 0.59 vs 0.59, max drawdown −22% vs −34%. It formally passes the timing rule, but by 0.002 Sharpe.
-- **189 backtested trials in total** (plus 2 forward-only news strategies). The luck bar for the best development Sharpe is 1.09.
+- **205 backtested trials in total** (plus 2 forward-only news strategies). The luck bar for the best development Sharpe is 1.13.
 - **v7, short-term trades in volatile stocks:** `vol_reversal` (buy sharp drops, 5-day hold) failed: holdout Sharpe 0.35, max drawdown −57%. `news_movers` adds a research-agent news filter and is forward-tested only. See [FINDINGS §10](docs/research/FINDINGS.md).
 - **v8, eight more published anomalies** (peer momentum, size lead-lag, Friday earnings drift, momentum after up markets, magic formula, MAX lottery, option-expiration week, Halloween): no pass and no near-miss. The best, `size_lead_lag`, had a holdout Sharpe of 0.56 vs SPY's 0.59 with alpha vs equal weight t = 0.9. Four were archived. See [FINDINGS §11](docs/research/FINDINGS.md).
+- **v9, sixteen alternative-data rules** (EDGAR filing events, FINRA short volume, XBRL accounting, jobless claims, yield curve, CFTC positioning, lunar, breadth, long-term reversal, betting against beta, split drift): **the first pre-registered pass, `rd_intensity`** (long the top decile of R&D / market cap: holdout Sharpe 0.81 vs 0.59, alpha vs equal weight t = 2.4). It is fragile: 2026 carries the result, it holds about 18 names, and its development DSR is 0.59. `yield_curve_timing` and `breadth_timing` are near-misses. All three are paper-traded in simulation; seven others were archived. See [FINDINGS §12](docs/research/FINDINGS.md).
 
-See [FINDINGS §6–11](docs/research/FINDINGS.md).
+See [FINDINGS §6–12](docs/research/FINDINGS.md).
 
 ### Single-stock forecasting (v1/v2)
 
@@ -477,7 +478,13 @@ Each fold re-fits the scaler on train data only. Predictions are aggregated acro
 ```
 data/universe.py        @register_universe("sp500" | "sp500_pit" | "sp500_etfs" | "sector_etfs" | "spy") -> PricePanel
 experiments/cross_sectional.py   @register_signal_provider("ml_scores")  walk-forward LightGBM ranker
-strategy/library/       @register_strategy(...)  46 strategies (12 archived) -> target weights
+experiments/provider_*.py        other signal providers (auto-discovered), e.g. v9:
+    provider_edgar_events.py     EDGAR filing events (data/sec_filings.load_filings, point-in-time CIKs)
+    provider_short_volume.py     FINRA Reg SHO daily short volume (data/finra_short.py, 2009+)
+    provider_fundamentals.py     "accounting": CbOP, F-score, R&D / market cap from 10-K XBRL
+    provider_timing_v9.py        jobless claims, yield curve, CFTC COT positioning (data/cftc_cot.py)
+    provider_splits.py           Yahoo split ratios on ex-dates
+strategy/library/       @register_strategy(...)  70 strategies (23 archived) -> target weights
 strategy/engine.py      run_backtest(targets, returns, rf, EngineConfig)  drift, costs, borrow, cash yield, lag
 strategy/research.py    SuiteRunner: dev/holdout split, cost grid, parameter grids, DSR, rule-based blend
 evaluation/performance.py   Sharpe inference (PSR, DSR, bootstrap CI), Newey-West alpha, factor regression

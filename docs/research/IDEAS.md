@@ -5,16 +5,22 @@ A living list of strategy ideas for the research loop. Each row gives:
 - the data it needs (free and scrapable unless marked);
 - its status.
 
-An idea becomes a trial only when it is pre-registered in a `PREREGISTRATION_vN.md` and run once through the suite sweep. Last updated 2026-12-16, after suites v3–v8 (189 backtested trials, no genuine pass) and while v9 was being built.
+An idea becomes a trial only when it is pre-registered in a `PREREGISTRATION_vN.md` and run once through the suite sweep. Last updated 2026-12-16, after suite v9 (205 backtested trials; one fragile pass, `rd_intensity`).
 
-## What 189 trials taught us (read before adding ideas)
+## What 205 trials taught us (read before adding ideas)
 
 - **Price-only daily anomalies on large US stocks are arbitraged away.** Momentum, reversal, low-vol, 52-week high, seasonality, overnight, lottery and lead-lag all failed or decayed on the 2018+ holdout. McLean & Pontiff (2016) and Chen & Zimmermann (2022) say the same: post-publication returns roughly halve, and halve again once microcaps are removed.
 - **SPY timing rules mostly trade drawdown for Sharpe.** The near-misses (`credit_timing`, `corr_timing`, `trend_vol_panic`) cut drawdowns but match SPY's Sharpe at best.
 - **The best remaining odds are in data with frictions:** data that is costly to collect, clean or interpret. That means filings metadata, short-sale flow, deeper accounting, and text read by an LLM in real time. Simple and popular claims (the moon, Halloween, opex) are cheap to test, and a failure is worth publishing.
 - **Costs kill high-turnover ideas.** Always look at the break-even cost: `size_lead_lag` traded 84× a year and broke even at 23 bps.
 
-## In suite v9 (pre-registered, built, awaiting the one holdout run)
+## Suite v9 (run once on 2026-12-16; results in [RESULTS_v9.md](RESULTS_v9.md) and [FINDINGS §12](FINDINGS.md))
+
+Outcome:
+- **Pass (fragile):** `rd_intensity`.
+- **Near-misses:** `yield_curve_timing` and `breadth_timing`, so the three of them are paper-traded.
+- **Archived:** `restatement_short`, `late_filer_short`, `earnings_delay`, `filing_size_change`, `short_volume`, `piotroski` and `bab`.
+- **Failed but kept:** the rest.
 
 | Trial | Strategy | Idea | Data |
 |---|---|---|---|
@@ -64,6 +70,14 @@ Ordered by prior plausibility × ease.
 | **Pre-holiday effect** | Ariel (1990) | NYSE calendar | Small exposure. Same composite idea. |
 | **Off-exchange (non-ATS) volume share** as a retail-activity proxy | Boehmer, Jones, Zhang & Zhang (2021) use TAQ sub-penny trades | FINRA OTC transparency (free, weekly) | Published with a 2–4 week delay, so only slow signals would work. |
 | **FINRA short interest** (twice a month) | Rapach, Ringgenberg & Zhou (2016), JFE: aggregate short interest predicts the market | FINRA (free, recent years); earlier years only via exchanges | Aggregate version for SPY timing if a long enough history can be scraped. |
+
+## Follow-ups suggested by v9 (each would be a new, separately counted trial)
+
+| Idea | Why | Notes |
+|---|---|---|
+| **FINRA short volume as retail-flow (reversed sign)** | v9's `short_volume` lost with alpha t −3.8 in the holdout and the same sign in development. Off-exchange "short" volume is market makers filling buyers' orders. | Pre-register the opposite direction. Expect high turnover (70×); test a monthly version to cut costs. |
+| **R&D intensity, broader and within-industry** | `rd_intensity` passed but is concentrated (about 18 names) and driven by 2026. | Test it on top quintile, sector-neutral and R&D-capital (5-year amortised R&D stock, Lev & Sougiannis 1996) versions to see whether the effect is broad. Its forward record in `rd_intensity_sim` comes first. |
+| **10-K text similarity** (real Lazy Prices) | The size proxy failed because exhibits dominate. | Needs the main 10-K document text (see below). |
 
 ## LLM-assisted ideas (forward test only, like `news_regime`)
 

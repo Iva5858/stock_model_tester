@@ -2,7 +2,7 @@
 
 A living reference for every **active** strategy in the registry: what it is, how it trades, why it might work, what the evidence says and where it stands now. `python run.py alpha list` shows the same set; `--all` adds the archived ones.
 
-**Honest status (2026-12-16):** across suites v3–v8 (189 backtested trials, plus 2 forward-only), **no strategy has passed out of sample** in any meaningful sense. `credit_timing` (v6) formally passed the timing rule, but by 0.002 Sharpe. Four near-misses (`dividend_increase`, `corr_timing`, `trend_vol_panic`, `credit_timing`) are being **forward paper-traded** with no real money. Nothing here is evidence that a strategy beats SPY.
+**Honest status (2026-12-16):** across suites v3–v9 (205 backtested trials, plus 2 forward-only), **one strategy has passed its pre-registered out-of-sample test: `rd_intensity` (v9)**. Its pass is fragile: it rests largely on 2026, it is a concentrated R&D-heavy book (about 18 names), and its development Deflated Sharpe is only 0.59. It is being forward paper-traded, not traded with money. `credit_timing` (v6) formally passed the timing rule, but only by 0.002 Sharpe. Six near-misses (`dividend_increase`, `corr_timing`, `trend_vol_panic`, `credit_timing`, `yield_curve_timing`, `breadth_timing`) are also paper-traded with no real money.
 
 ## How strategies are evaluated
 
@@ -13,16 +13,16 @@ A living reference for every **active** strategy in the registry: what it is, ho
 | Holdout | 2018-01-02 → 2026-12-15, run **once** per suite by `alpha sweep`. |
 | Execution | Signal at close *t*, trade at close *t+1*, earn from *t+2*. Weights drift between rebalances. |
 | Costs | 5 bps one-way (stocks), 2 bps (SPY / sector ETFs); short borrow 50 bps/yr; leverage at T-bill + 100 bps; cash earns the 13-week T-bill. Sharpe is on excess return over T-bills. From v4: −30% delisting return when a held name's prices end early. |
-| Universe | v3 stock strategies ran on `sp500` (today's members, entered at "date added"; **survivorship-biased**). v4–v8 ran on `sp500_pit` (point-in-time membership since 1996, removed names included where free prices exist). The news strategies use `sp500_etfs` (`sp500_pit` plus SPY and the 11 sector ETFs). SPY and sector-ETF strategies have no survivorship bias. |
-| Pre-registration | From v4 on, rules, parameters and pass criteria are written down before coding ([v4](research/PREREGISTRATION_v4.md), [v5](research/PREREGISTRATION_v5.md), [v6](research/PREREGISTRATION_v6.md), [v7](research/PREREGISTRATION_v7.md), [v8](research/PREREGISTRATION_v8.md), [news](research/PREREGISTRATION_news.md)). v3 was not pre-registered. Changes after results are "Deviations" and count as extra trials. |
+| Universe | v3 stock strategies ran on `sp500` (today's members, entered at "date added"; **survivorship-biased**). v4–v9 ran on `sp500_pit` (point-in-time membership since 1996, removed names included where free prices exist). The news strategies use `sp500_etfs` (`sp500_pit` plus SPY and the 11 sector ETFs). SPY and sector-ETF strategies have no survivorship bias. |
+| Pre-registration | From v4 on, rules, parameters and pass criteria are written down before coding ([v4](research/PREREGISTRATION_v4.md), [v5](research/PREREGISTRATION_v5.md), [v6](research/PREREGISTRATION_v6.md), [v7](research/PREREGISTRATION_v7.md), [v8](research/PREREGISTRATION_v8.md), [v9](research/PREREGISTRATION_v9.md), [news](research/PREREGISTRATION_news.md)). v3 was not pre-registered. Changes after results are "Deviations" and count as extra trials. |
 | Pass criteria (v4+) | **Long-only stock:** holdout alpha vs `equal_weight`, Newey-West t ≥ 2.0, **and** Sharpe above SPY's. **SPY timing:** Sharpe above SPY's **and** max drawdown no worse than SPY's. **Market-neutral:** Sharpe ≥ 0.5 and PSR ≥ 0.95. A pass with development Deflated Sharpe < 0.5 is only "promising, not established". |
-| Multiple testing | 189 backtested trials (v3 156 + v4 13 + v5 7 + v6 4 + v7 1: `vol_reversal`, trial 182 + v8 8: trials 184–191); the best development Sharpe expected from luck alone is **1.09**. `news_regime` (181) and `news_movers` (183) are forward-tested only, so 191 trials in all. |
+| Multiple testing | 205 backtested trials (v3 156 + v4 13 + v5 7 + v6 4 + v7 1: `vol_reversal`, trial 182 + v8 8: trials 184–191 + v9 16: trials 192–207); the best development Sharpe expected from luck alone is **1.13**. `news_regime` (181) and `news_movers` (183) are forward-tested only, so 207 trials in all. |
 
 Benchmark on the holdout: SPY Sharpe 0.59, CAGR 12.9%, max drawdown −34%.
 
 ## Summary
 
-Dev / holdout numbers come from `results/alpha/suite_v{3,4,5,6,7,8}_main/configs/<label>/metrics.json`. The suite is in brackets; v3 stock numbers are on the biased `sp500` universe and marked †.
+Dev / holdout numbers come from `results/alpha/suite_v{3,4,5,6,7,8,9}_main/configs/<label>/metrics.json`. The suite is in brackets; v3 stock numbers are on the biased `sp500` universe and marked †.
 
 | Strategy | Category | Universe | Rebalance | Dev Sharpe | Holdout Sharpe | Holdout max DD | Status |
 |---|---|---|---|---:|---:|---:|---|
@@ -35,6 +35,11 @@ Dev / holdout numbers come from `results/alpha/suite_v{3,4,5,6,7,8}_main/configs
 | `trend_vol_panic` | SPY timing | SPY | daily, banded | 0.39 [v4] | 0.71 | −31% | **Near-miss, paper trading.** Formal pass does not count (holdout-informed) |
 | `corr_timing` | SPY timing | SPY (signal from sp500_pit) | monthly | 0.43 [v5] | 0.59 | −30% | **Near-miss, paper trading.** Ties SPY's Sharpe |
 | `credit_timing` | SPY timing | SPY (signal from FRED BAA10Y) | daily, on change | 0.41 [v6] | 0.59 | −22% | **Near-miss, paper trading (shadow only).** Formal pass by 0.002 Sharpe; DSR 0.00 |
+| `yield_curve_timing` | SPY timing | SPY (signal from FRED T10Y3M) | on change | 0.37 [v9] | 0.57 | −24% | **Near-miss, paper trading (shadow only).** Sharpe 0.02 below SPY |
+| `breadth_timing` | SPY timing | SPY (signal from sp500_pit) | daily, on change | 0.41 [v9] | 0.57 | −21% | **Near-miss, paper trading (shadow only).** Sharpe 0.02 below SPY |
+| `cot_timing` | SPY timing | SPY (signal from CFTC COT) | weekly, on change | 0.30 [v9] | 0.53 | −24% | Failed (Sharpe 0.06 below SPY) |
+| `claims_timing` | SPY timing | SPY (signal from FRED ICSA) | weekly, on change | 0.45 [v9] | 0.42 | −34% | Failed |
+| `lunar` | SPY timing | SPY | calendar | 0.31 [v9] | 0.33 | −20% | Failed (invested half the time) |
 | `vrp_timing` | SPY timing | SPY | monthly | 0.60 [v6] | 0.54 | −34% | Failed |
 | `vol_target` | SPY timing | SPY | daily, banded | 0.39 [v3] | 0.57 | −20% | Failed to beat SPY; kept (building block, risk control) |
 | `trend_vol` | SPY timing | SPY | daily, banded | 0.63 [v3] | 0.46 | −18% | Failed; kept (building block of `trend_vol_panic`) |
@@ -64,8 +69,12 @@ Dev / holdout numbers come from `results/alpha/suite_v{3,4,5,6,7,8}_main/configs
 | `momentum_state` | Long-only stock | sp500_pit | monthly | 0.47 [v8] | 0.48 | −37% | Failed (alpha t = 0.6); same as `momentum` |
 | `magic_formula` | Long-only stock | sp500_pit | monthly | 0.76 [v8] | 0.42 | −41% | Failed (alpha t = −0.3); dev-to-holdout decay |
 | `friday_drift` | Long-only stock | sp500_pit | on change (daily) | 0.40 [v8] | 0.35 | −33% | Failed (alpha t = −0.9); worse than the non-Friday control |
+| `rd_intensity` | Long-only stock | sp500_pit (XBRL, 2010+) | monthly | 1.21 [v9] | 0.81 | −35% | **PASS (fragile), paper trading (simulated).** Alpha vs equal weight t = 2.4; carried by 2026 |
+| `cash_profitability` | Long-only stock | sp500_pit (XBRL, 2010+) | monthly | 1.03 [v9] | 0.59 | −31% | Failed (alpha t = 1.1); dev-to-holdout decay |
+| `split_drift` | Long-only stock | sp500_pit (splits 2007+) | on change (daily) | 0.28 [v9] | 0.54 | −36% | Failed (alpha t = 0.8) |
+| `long_term_reversal` | Long-only stock | sp500_pit | monthly | 0.46 [v9] | 0.30 | −56% | Failed (alpha t = −1.0); just above the archive bar |
 
-**Market-neutral:** none active. Every long-short strategy had a holdout Sharpe below 0.30 and was archived. The `long_short=True` settings of `momentum`, `low_vol` and `ml_ranker` still exist as parameters (v3 holdout −0.14, −0.52, 0.22).
+**Market-neutral:** none active. Every long-short strategy had a holdout Sharpe below 0.30 and was archived, including the five new v9 books (EDGAR events, FINRA short volume, betting against beta). The `long_short=True` settings of `momentum`, `low_vol` and `ml_ranker` still exist as parameters (v3 holdout −0.14, −0.52, 0.22).
 
 Common conventions in the rules below:
 - **Monthly** = decided at the close of the first trading day of each month. **Weekly** = first session of each ISO week.
@@ -196,6 +205,23 @@ All trade only the SPY column (T-bills otherwise), so they have no survivorship 
 - **Evidence:** Dev 0.41 (SPY 0.30 in the same window). Holdout Sharpe 0.592 vs SPY 0.590, max DD −22% vs −34%, volatility 13.4% vs 19.1%. The v6 rule ("Sharpe above SPY, drawdown no worse") is met, but the gap is noise: 95% CI [0.00, 1.23], dev DSR 0.00. The real effect is a smaller drawdown, not a better Sharpe.
 - **Status:** Near-miss, paper trading in `shadow_credit_timing.yaml` ($50k simulated). Not added to `combo` (fixed before v6). Not to be tuned.
 
+### `yield_curve_timing` — near-miss, paper trading (shadow only)
+- **What:** Cuts SPY to 30% for a year after the yield curve un-inverts.
+- **How it trades:**
+  - Daily, read the 10-year minus 3-month Treasury spread (FRED `T10Y3M`), lagged one session, and take its 20-session average.
+  - When that average crosses from below 0 to ≥ 0 after at least 20 sessions below 0, hold 30% SPY / 70% T-bills for 252 sessions. Otherwise 100% SPY.
+  - Trades only when exposure changes (9 changes over 2000–2026, 0.3× turnover a year).
+- **Why it might work:** Inversions precede recessions (Estrella & Mishkin 1998). Stocks usually keep rising while the curve is inverted; the danger comes when it re-steepens as the Fed cuts.
+- **Evidence:** v9: dev 0.37 (SPY 0.30); holdout 0.57 vs SPY 0.59, max DD −24% vs −34%. **FAIL** by 0.02 Sharpe, so a pre-registered near-miss (within 0.05 of SPY). Very few signals: 2001, 2007–08, 2019–20 and 2025–26, so the evidence rests on about four episodes.
+- **Status:** Near-miss, paper trading in `shadow_yield_curve_timing.yaml` ($50k simulated). Not to be tuned.
+
+### `breadth_timing` — near-miss, paper trading (shadow only)
+- **What:** Cuts SPY to 30% when fewer than 40% of S&P members are above their 200-day average.
+- **How it trades:** Daily, breadth = the share of eligible `sp500_pit` members whose close is above their own 200-session average. Hold 100% SPY when breadth ≥ 0.40, else 30% SPY / 70% T-bills; trade only on change (about 4× turnover a year).
+- **Why it might work:** Breadth is a classic practitioner risk gauge (Zweig 1986). A market held up by a few large names while most stocks are in downtrends is fragile. It differs from the SPY-only trend rules because it looks at every member.
+- **Evidence:** v9: dev 0.41 (SPY 0.30); holdout 0.57 vs SPY 0.59, max DD −21% vs −34%. **FAIL** by 0.02 Sharpe; a pre-registered near-miss. Like the other timing near-misses, the real effect is a smaller drawdown, not a better Sharpe.
+- **Status:** Near-miss, paper trading in `shadow_breadth_timing.yaml` ($50k simulated). Not to be tuned.
+
 ### `vrp_timing`
 - **What:** Full SPY exposure when the variance risk premium is high; half exposure otherwise.
 - **How it trades:** Monthly, VRP = (VIX/100)² − realised variance of SPY over the last 21 sessions (annualised). SPY 1.0 when VRP is above its expanding median (at least 756 sessions), else 0.5 SPY / 0.5 T-bills.
@@ -238,6 +264,27 @@ All trade only the SPY column (T-bills otherwise), so they have no survivorship 
 - **Evidence:** v3: dev 0.29; holdout 0.37 with max DD −9%. It is invested about 20% of the time, so the absolute return is low (holdout CAGR 5.4%).
 - **Status:** No edge over SPY; kept (holdout ≥ 0.30).
 
+### `claims_timing`
+- **What:** Cuts SPY to 30% when weekly jobless claims rise 20% above their one-year low.
+- **How it trades:** x = (4-week average of initial claims, FRED `ICSA`) / (its minimum over the prior 52 weeks) − 1, usable from the first session at least 5 days after the week ends. Hold 30% SPY when x ≥ 0.20, else 100%.
+- **Why it might work:** Claims are the most timely recession indicator; this is a claims version of the Sahm (2019) rule.
+- **Evidence:** v9: dev 0.45 (SPY 0.30); holdout 0.42 vs SPY 0.59, max DD −34% (no better than SPY). It de-risked in 2020 only after the crash and missed the rebound; alpha vs SPY t = −2.1. **FAIL.**
+- **Status:** Failed; kept (holdout ≥ 0.30).
+
+### `cot_timing`
+- **What:** Halves SPY when speculators are unusually short S&P futures.
+- **How it trades:** From the CFTC legacy Commitments of Traders report (E-mini S&P 500, contract 13874A), p = percentile of non-commercial net position / open interest within the trailing 156 reports, usable after the Friday release. 100% SPY when p ≥ 0.2, else 50%.
+- **Why it might work:** Large speculators' index-futures positioning has been found to predict returns (Wang 2003).
+- **Evidence:** v9: dev 0.30 (equal to SPY); holdout 0.53 vs SPY 0.59, max DD −24%. **FAIL**, and 0.06 below SPY, outside the near-miss band.
+- **Status:** Failed; kept (holdout ≥ 0.30).
+
+### `lunar`
+- **What:** Holds SPY only within ±7 days of a new moon.
+- **How it trades:** New-moon times come from the mean synodic month (29.530588853 days) anchored at 2000-01-06 18:14 UTC, known in advance. SPY on sessions within ±7 calendar days of a new moon, T-bills otherwise; invested about 49% of sessions, 25× turnover a year.
+- **Why it might work:** Yuan, Zheng & Zhu (2006) found returns around new moons higher than around full moons in 48 countries. A cheap, honest test of a popular claim.
+- **Evidence:** v9: dev 0.31, holdout 0.33 vs SPY 0.59. Its Sharpe is about SPY's own (it is half-invested SPY), so there is no lunar effect. **FAIL.**
+- **Status:** Failed; kept (holdout ≥ 0.30).
+
 ---
 
 ## Sector ETF
@@ -253,7 +300,20 @@ All trade only the SPY column (T-bills otherwise), so they have no survivorship 
 
 ## Long-only stock books
 
-All of these face the survivorship test: on the holdout they must beat `equal_weight` with alpha t ≥ 2. **None did.** Numbers are on `sp500_pit` unless marked †.
+All of these face the survivorship test: on the holdout they must beat `equal_weight` with alpha t ≥ 2. **Only `rd_intensity` (v9) did.** Numbers are on `sp500_pit` unless marked †.
+
+### `rd_intensity` — pass (fragile), paper trading (simulated)
+- **What:** Buys the S&P members that spend the most on R&D relative to their market value.
+- **How it trades:**
+  - Score = R&D expense (latest 10-K, XBRL `ResearchAndDevelopmentExpense`, or the excluding-acquired-IPR&D tag if larger) / market cap, among eligible members with R&D > 0. Values are usable from the session after the 10-K filing date and dropped after 18 months.
+  - Monthly, long the top decile, equal weight: about 13 names in 2010–17 and 18 in 2018+, 2.7× turnover a year.
+  - XBRL starts in 2009, so the first holding is June 2010 and the development period is 2010–2017.
+- **Why it might work:** Accounting expenses R&D immediately, so R&D-heavy firms look expensive on earnings while the market under-values the intangible investment; they earn higher later returns (Chan, Lakonishok & Sougiannis 2001; Eberhart, Maxwell & Siddique 2004).
+- **Evidence:**
+  - v9: dev 1.21; holdout **0.81** vs SPY 0.59 (95% CI [0.21, 1.45]), CAGR 21% vs 13%, max DD −35% vs −34%. Alpha vs equal weight t = **2.4**, so it **PASSES** the long-only rule; break-even cost above 40 bps.
+  - Full-period FF6 alpha 9.2%/yr (t = 3.4), with loadings on small size (0.23), conservative investment (0.35) and negative momentum (−0.20).
+  - **Why "fragile":** the holdout edge comes mostly from 2026 (+76% vs SPY +2%), a year of large pharma and tech moves in its holdings. One example is Moderna's 177% jump on 2026-08-19, after its Phase 3 melanoma-vaccine result with Merck. On 2018–2025 alone it roughly tied SPY. Its development Deflated Sharpe is 0.59 (below the 0.95 bar) and the book holds only about 18 names, so a few lottery-like wins can carry it.
+- **Status:** Pass, paper trading in `rd_intensity_sim.yaml` ($50k simulated, from 2026-12-17). It has no retire rule: a 24%-volatility equity book would hit −5%/−10% on noise, so it is judged against SPY over time like the shadow accounts. Not to be tuned; real money only after a forward record.
 
 ### `dividend_increase` — near-miss, paper trading
 - **What:** Buys stocks after they raise their dividend by at least 10%.
@@ -453,6 +513,27 @@ All of these face the survivorship test: on the holdout they must beat `equal_we
 - **Evidence:** v8: dev 0.40; holdout 0.35 vs SPY 0.59, max DD −33%. Alpha vs equal weight t = −0.9, so it **FAILS**. The pre-registered control, the same rule on non-Friday events, did better (dev 0.39, holdout 0.46). The Friday effect did not show up.
 - **Status:** Failed; kept (holdout ≥ 0.30).
 
+### `cash_profitability`
+- **What:** Buys the S&P members with the highest cash-based operating profitability.
+- **How it trades:** CbOP = (operating income + R&D − ΔReceivables − ΔInventory + ΔPayables) / assets, from 10-K XBRL (missing R&D or Δ terms count as 0). Monthly, long the top decile, equal weight; about 35 names in 2018+.
+- **Why it might work:** Cash-based profitability predicts returns better than accrual-based profitability and subsumes the accrual anomaly (Ball, Gerakos, Linnainmaa & Nikolaev 2016).
+- **Evidence:** v9: dev 1.03 (2010–17); holdout 0.59, equal to SPY, max DD −31%. Alpha vs equal weight t = 1.1, so it **FAILS**. Full-period FF6 alpha 1.3% (t = 0.9): mostly market plus profitability exposure.
+- **Status:** Failed; kept (holdout ≥ 0.30).
+
+### `split_drift`
+- **What:** Buys stocks after a forward split and holds them for a year.
+- **How it trades:** Yahoo split events (ratio > 1, cached from 2007). Buy at the next close and hold 252 sessions; 5% slots, at most 20 names, the rest in SPY (about 41% SPY on average).
+- **Why it might work:** Splits signal management's confidence, and prices drift up for a year afterwards (Ikenberry, Rankine & Stice 1996; Desai & Jain 1997).
+- **Evidence:** v9: dev 0.28 (2007–17); holdout 0.54 vs SPY 0.59, max DD −36%. Alpha vs equal weight t = 0.8. **FAIL.**
+- **Status:** Failed; kept (holdout ≥ 0.30).
+
+### `long_term_reversal`
+- **What:** Buys the biggest long-term losers.
+- **How it trades:** Score = −(return from t−1260 to t−252 sessions), skipping the most recent year. Monthly, long the top decile, equal weight (about 36 names).
+- **Why it might work:** Investors over-react over several years, so long-term losers rebound (De Bondt & Thaler 1985).
+- **Evidence:** v9: dev 0.46; holdout 0.30 vs SPY 0.59, max DD −56%. Alpha vs equal weight t = −1.0. **FAIL**, just above the archive bar.
+- **Status:** Failed; kept (holdout 0.304 ≥ 0.30).
+
 ---
 
 ## Archived
@@ -477,6 +558,13 @@ Rule (FINDINGS [§8](research/FINDINGS.md#8-archive)): a strategy is archived if
 | `halloween` (v8) | 0.30 (0.298) | Dev 0.39; SPY November–April only, invested about half the time; just under the archive bar |
 | `opex_week` (v8) | −0.41 | Dev 0.21; SPY in option-expiration week only; alpha vs SPY −5.9% (t −2.1) |
 | `max_lottery` (v8) | −0.50 | Dev −0.14; long low-MAX, short high-MAX at 100/100; max DD −75% |
+| `restatement_short` (v9) | 0.26 | Dev −0.48; short after 8-K item 4.02 restatements; only 0–3 events a year after 2008 |
+| `late_filer_short` (v9) | 0.06 | Dev −0.09; short after NT 10-K / NT 10-Q; very few events in large caps |
+| `earnings_delay` (v9) | −0.12 | Dev −0.31; late reporters short, early ones long; 35× turnover |
+| `filing_size_change` (v9) | −0.60 | Dev −0.13; 10-K size-change "lazy prices" proxy; the size includes exhibits and XBRL, so it is too noisy |
+| `short_volume` (v9) | −1.26 | Dev −0.79; FINRA abnormal short-volume decile book; the sign is reversed (alpha −4.4%, t −3.8): off-exchange "short" volume is mostly market makers selling to buyers, so it marks buying pressure, not informed shorting |
+| `piotroski` (v9) | 0.14 | Dev 0.32; F ≥ 8 among cheap stocks held only 2–4 names, the rest SPY; alpha vs equal weight t −2.2 |
+| `bab` (v9) | −0.22 | Dev 0.19; beta-neutral betting against beta at about 2.1× gross; low-beta stocks lagged in the 2018+ market; max DD −54% |
 
 ---
 
