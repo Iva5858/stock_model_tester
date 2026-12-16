@@ -10,6 +10,10 @@
 
 The v5 books hold equal weights, each name <= 10%; ``friday_drift`` holds 5%
 slots for up to 20 names. All park unfilled weight in SPY.
+
+Also the shared hedged short event book (``hedged_slot_book``,
+``_ShortAfterEvent``: -5% per name, each hedged with +5% SPY) of the v9 EDGAR
+event strategies and v10 ``cfo_departure`` / ``comment_letter_short``.
 Target rows are emitted only when the set of names changes.
 """
 from __future__ import annotations
@@ -182,3 +186,59 @@ class FridayDrift(BaseStrategy):
         w, n = _event_book(picks, max_weight=p["slot"])
         return StrategySignal(w, diagnostics={"avg_names": float(n.mean()),
                                               "n_events": float(hits.notna().sum().sum())})
+
+
+# ── hedged short event books (v9 section A, v10 section C) ───────────────────
+
+def hedged_slot_book(long: pd.DataFrame, short: pd.DataFrame, slot: float) -> pd.DataFrame:
+    """+slot per long name, -slot per short name, SPY = -(sum of stock
+    weights); rows only where the picks change (NaN = hold)."""
+    w = long.astype(float) * slot - short.astype(float) * slot
+    if HEDGE in w.columns:
+        w[HEDGE] = 0.0
+        w[HEDGE] = -w.sum(axis=1)
+    picks = long.astype(int) - short.astype(int)
+    changed = picks.ne(picks.shift(1)).any(axis=1)
+    changed.iloc[0] = True
+    w.loc[~changed] = np.nan
+    return w
+
+
+def _hold_events(events: pd.DataFrame, size: pd.DataFrame, ok: pd.DataFrame, hold: int,
+                 max_names: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Names inside ``hold`` sessions of their latest event (the event
+    session counts as 0), capped at ``max_names`` newest. Returns (picks, k)."""
+    k = _sessions_since_last(events)
+    active = (k >= 0) & (k < hold) & ok
+    return most_recent_slots(k, size, active, max_names), k
+
+
+class _ShortAfterEvent(BaseStrategy):
+    """Short each name for ``hold`` sessions after its event, hedged with SPY
+    (v9 ``restatement_short`` / ``late_filer_short``, v10 trials 214-215)."""
+    input_name = ""
+    provider_module = "experiments.provider_edgar_events"
+    defaults = {"hold": 0, "slot": 0.05, "max_names": 20}
+    grid: dict = {}
+
+    @classmethod
+    def example_inputs(cls, panel) -> dict:
+        ev = _synthetic_events(panel, period=150)
+        return {cls.input_name: pd.DataFrame(1.0, index=panel.close.index,
+                                             columns=panel.close.columns).where(ev)}
+
+    def generate(self, panel, inputs=None) -> StrategySignal:
+        if not inputs or self.input_name not in inputs:
+            raise ValueError(f"{self.name} needs inputs['{self.input_name}'] from "
+                             f"{self.provider_module}")
+        p = self.params
+        ev = inputs[self.input_name].reindex(index=panel.close.index, columns=panel.close.columns)
+        events = ev.notna()
+        zeros = pd.DataFrame(0.0, index=events.index, columns=events.columns)
+        picks, _ = _hold_events(events, zeros, without(eligible(panel)), p["hold"], p["max_names"])
+        none = pd.DataFrame(False, index=picks.index, columns=picks.columns)
+        w = hedged_slot_book(none, picks, p["slot"])
+        n = picks.sum(axis=1)
+        return StrategySignal(w, diagnostics={"avg_names": float(n.mean()),
+                                              "pct_days_invested": float((n > 0).mean()),
+                                              "n_events": float(events.sum().sum())})

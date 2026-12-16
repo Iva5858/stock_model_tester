@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from pathlib import Path
 
@@ -52,16 +53,20 @@ FORMS = ("8-K", "8-K/A")
 ITEM = "2.02"
 
 _last_request = [0.0]
+_rate_lock = threading.Lock()
 
 
-def _get_json(url: str, retries: int = 4) -> dict:
+def _get(url: str, retries: int = 4):
+    """GET ``url`` from SEC at <= ``MAX_RPS`` requests a second, retrying with
+    backoff; returns the ``requests`` response (HTTP 200)."""
     import requests
 
     for attempt in range(retries):
-        wait = 1.0 / MAX_RPS - (time.monotonic() - _last_request[0])
-        if wait > 0:
-            time.sleep(wait)
-        _last_request[0] = time.monotonic()
+        with _rate_lock:   # thread-safe: callers may fetch from a small thread pool
+            wait = 1.0 / MAX_RPS - (time.monotonic() - _last_request[0])
+            if wait > 0:
+                time.sleep(wait)
+            _last_request[0] = time.monotonic()
         try:
             r = requests.get(url, headers={"User-Agent": USER_AGENT,
                                            "Accept-Encoding": "gzip, deflate"}, timeout=30)
@@ -70,12 +75,16 @@ def _get_json(url: str, retries: int = 4) -> dict:
             time.sleep(2 ** attempt)
             continue
         if r.status_code == 200:
-            return r.json()
+            return r
         if r.status_code == 404:
             raise FileNotFoundError(url)
         logger.warning("SEC %s -> HTTP %s, retrying", url, r.status_code)
         time.sleep(2 ** (attempt + 1))
     raise RuntimeError(f"SEC request kept failing: {url}")
+
+
+def _get_json(url: str, retries: int = 4) -> dict:
+    return _get(url, retries).json()
 
 
 def _cached_json(url: str, path: Path, refresh: bool) -> dict:
