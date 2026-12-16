@@ -38,7 +38,7 @@ risk:
 orders:
   whole_shares: true
   min_order_notional: 25
-  max_order_notional: 20000
+  max_order_notional: 55000   # just above the $50k sleeve: SPY timing needs single orders of $25-50k
   max_turnover: 2.05
   min_weight_change: 0.005
   allow_short: false
