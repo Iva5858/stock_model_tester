@@ -158,4 +158,21 @@ The same point-in-time rule as the v4 `fundamentals` provider: values from a 10-
 
 ## Deviations
 
-(none yet)
+Implementation choices, all made from the rule text and data quality before any return was computed:
+
+- **197–199, tag mapping.** Revenues, net income, CFO, Assets, GrossProfit and CostOfRevenue are the v4 `fundamentals` fields:
+  - revenue is the largest of the five v4 revenue tags;
+  - cost of revenue is CostOfRevenue, else CostOfGoodsAndServicesSold, else CostOfGoodsSold;
+  - gross profit is GrossProfit, else revenue − cost, which is the rule's gross-margin fallback.
+  
+  The new items use exactly the named tags, with one exception, R&D (next entry).
+- **197, 199, R&D tag.** R&D is the larger of `ResearchAndDevelopmentExpense` and `ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost` in the same 10-K. Some filers put only acquired in-process R&D under the first tag: J&J reports $0.1–1.8B there against about $15B of R&D. The change adds 13 firms that use only the second tag.
+- **197, 198, Δ.** Δ is the current 10-K state minus the previous fiscal year's 10-K state, including that year's amendments. The prior-year comparative inside the current filing is not used. The first XBRL year therefore has no Δ terms: they count as 0 in CbOP and score no point in the F-score.
+- **197–199, staleness.** Every value comes from the latest 10-K only. A value a newer 10-K does not report is missing; it is not carried over from an older filing, so nothing outlives its own filing's 18-month limit. The v4 frames are left exactly as they were: there a value can carry over this way.
+- **198, definitions.**
+  - ROA is net income / year-end assets (the v4 `roa`), and asset turnover is revenue / year-end assets.
+  - "Top 30% of book_to_market" means a cross-sectional percentile rank above 0.7 among eligible members that have a `book_to_market` value.
+  - The F-score exists only while a fresh 10-K exists; otherwise the stock is not held.
+  - The share-issuance point is 1 when the v4 `share_issuance` value is ≤ 0, and 0 when it is missing.
+  - With no picks the book is 100% SPY.
+- **197, 199, deciles.** These use the repository's decile book (`_book` / `quantile_weights`, as in `quality_value`): percentile rank above 0.9 among eligible members (`eligible`, 252 sessions of history) with a score. The book is in cash when fewer than 50 names have a score.
