@@ -30,6 +30,8 @@ BRIEF_DEADLINES = {"morning": dt.time(9, 5), "midday": dt.time(14, 55)}
 AWAKE_WINDOW = (dt.time(5, 30), dt.time(17, 0))
 MAX_GAP = dt.timedelta(minutes=20)
 NEWS_STRATEGIES = {"news_regime"}
+#: skips that are aborts needing a look (the others are normal: "too early", "already ran today", ...)
+ABORT_SKIPS = ("order check failed", "stale data", "too late", "did not cancel", "blocked", "mismatch")
 
 
 def _at(day: dt.date, t: dt.time, plus_min: int = 0) -> dt.datetime:
@@ -143,6 +145,7 @@ def day_summary(cfg, day: dt.date, journal: list[dict], alerts: list[dict], log_
     skips = [r.get("reason", "") for r in ev if r.get("event", "").endswith("_skipped")]
     recon = [r.get("event") for r in ev if r.get("event") in ("split_reconciled", "open_fill_reconciled")]
     mismatch = [s for s in skips if "mismatch" in s]
+    aborts = [s for s in skips if any(a in s for a in ABORT_SKIPS)]
     day_alerts = [a.get("msg", "") for a in alerts if str(a.get("ts", ""))[:10] == ds]
     errors = [ln for ln in log_lines if ln.startswith(ds) and f"[{cfg.account_name}]" in ln
               and ("run failed" in ln or "Traceback" in ln or "ERROR" in ln)]
@@ -153,8 +156,8 @@ def day_summary(cfg, day: dt.date, journal: list[dict], alerts: list[dict], log_
         key, anchor, plus = DEADLINES[ph]
         if not done and now >= _at(day, anchor, plus):
             missing.append(ph)
-    attention = bool(missing or rejected or mismatch or errors or retired)
-    return {"day": ds, "ran": ran, "orders": n_orders, "rejected": rejected, "skips": skips,
+    attention = bool(missing or rejected or mismatch or aborts or errors or retired)
+    return {"day": ds, "ran": ran, "orders": n_orders, "rejected": rejected, "skips": skips, "aborts": aborts,
             "reconciled": recon, "mismatch": mismatch, "alerts": day_alerts, "errors": len(errors),
             "retired": bool(retired), "missing": missing, "attention": attention}
 
@@ -172,7 +175,11 @@ def health_report(cfgs: list, now: dt.datetime, days: int, is_session,
         journal, alerts = _journal(cfg), _alerts_log(cfg)
         lines.append(f"\n== {cfg.account_name} ({cfg.strategy.name}, {cfg.broker.name}/{cfg.broker.mode})")
         acct_ok = True
+        started = min((str(r.get("ts", ""))[:10] for r in journal if r.get("ts")), default=None)
         for d in sessions:
+            if started is None or str(d) < started:
+                lines.append(f"  {d}  not started")
+                continue
             s = day_summary(cfg, d, journal, alerts, log_cache[str(lp)], now)
             phases = " ".join(f"{p.replace('_', '-')}:{'ok' if v else ('MISSING' if p in s['missing'] else '-')}"
                               for p, v in s["ran"].items())
@@ -189,7 +196,9 @@ def health_report(cfgs: list, now: dt.datetime, days: int, is_session,
                 extra.append(f"{s['errors']} errors in trader.log")
             if s["retired"]:
                 extra.append("RETIRED")
-            if s["skips"]:
+            if s["aborts"]:
+                extra.append("ABORTED: " + "; ".join(sorted(set(x[:60] for x in s["aborts"]))))
+            elif s["skips"]:
                 extra.append("skips: " + "; ".join(sorted(set(x[:60] for x in s["skips"])))[:160])
             if s["alerts"]:
                 extra.append(f"{len(s['alerts'])} alerts")
@@ -200,7 +209,11 @@ def health_report(cfgs: list, now: dt.datetime, days: int, is_session,
         all_ok &= acct_ok
     if uses_briefs(cfgs):
         lines.append("\n== research briefs")
+        first = min((p.name[:10] for p in briefs_dir.glob("*.json")), default=None) if briefs_dir.exists() else None
         for d in sessions:
+            if first is None or str(d) < first:
+                lines.append(f"  {d}  not started")
+                continue
             have = [k for k in BRIEF_DEADLINES if (briefs_dir / f"{d}_{k}.json").exists()]
             due = [k for k, t in BRIEF_DEADLINES.items() if now >= _at(d, t)]
             miss = [k for k in due if k not in have]

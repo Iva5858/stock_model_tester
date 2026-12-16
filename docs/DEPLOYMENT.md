@@ -31,12 +31,13 @@ GitHub Actions is not used (no free minutes left), so CI runs on this machine be
 - Runtime data is shared through symlinks into the development checkout: `.venv`, the price cache, `trading/state/`, `data/research/` and `.secrets.env`.
 - Each deploy is appended to `trading/state/deploys.log`.
 
-Two launchd jobs:
+Three launchd jobs:
 
 | Job | Every | Does |
 |---|---|---|
 | `com.stockpredicting.trader` | 5 min | every account in `trading/deploy/accounts/`: pre-open, pre-close, post-close when due |
 | `com.stockpredicting.research` | 10 min | the morning (05:45 ET) and midday (13:45 ET) research briefs |
+| `com.stockpredicting.awake` | Mon–Fri 05:35 | `caffeinate -i -s` for 11h15m (until about 16:50), so the Mac stays awake through the trading day |
 
 **Where each connection lives:**
 - Alpaca: API keys in `trading/deploy/.secrets.env`.
@@ -45,9 +46,55 @@ Two launchd jobs:
 
 All three are outbound calls from this machine. GitHub only stores code.
 
-**Limits:**
-- The Mac must be awake 05:45–09:30 and 13:45–16:40 ET on trading days.
-- The deploy checkout shares state with the development checkout, so don't run the trader by hand from both at the same time.
+**Keeping the Mac awake:**
+- The keep-awake job only prevents sleep once the Mac is awake. Waking it needs one command with your password. `scripts/wake_schedule.sh` prints it:
+
+  ```
+  sudo pmset repeat wakeorpoweron MTWRF 05:30:00
+  ```
+
+  Check it with `pmset -g sched`; remove it with `sudo pmset repeat cancel`.
+- Leave the lid open, or keep the Mac on power with an external display. A closed MacBook with no display sleeps regardless.
+- Don't run the trader by hand from both the deploy checkout and the development checkout at the same time: they share state.
+
+## Monitoring
+
+- **Daily digests** (Discord): orders at the open and the close; after the close, each account's equity, day P&L and return since start against SPY over the same days.
+- **Weekly scoreboard**: Fridays after the post-close.
+  - Return since start, SPY over the same days, the difference, max drawdown, and Sharpe once there are 20 days (marked noisy below 126).
+  - On demand: `python -m trading.deploy.main scoreboard` (add `--post` to send it).
+  - The data is `trading/state/<account>/equity.csv`, one row per post-close.
+- **Watchdog**: runs after every scheduler tick and alerts (once a day per problem) when:
+  - a pre-open hasn't run by 09:35 ET, a pre-close by 15:55, or a post-close by 17:00;
+  - a research brief is missing (morning by 09:05, midday by 14:55; only when an account trades on briefs);
+  - the scheduler skipped more than 20 minutes between 05:30 and 17:00 ET (the Mac slept or the job stopped).
+  
+  Retired accounts and a set kill switch are not reported as missed.
+- **Health review**: `python -m trading.deploy.main health --days 5`. For every account and session it shows:
+  - which phases ran;
+  - orders and rejects;
+  - reconciliations (splits, open fills) and position mismatches;
+  - skips with reasons, errors in `trader.log`, retirement and alerts (`trading/state/<account>/alerts.jsonl`);
+  - research-brief presence.
+  
+  It ends with PASS or ATTENTION and exits non-zero on ATTENTION. Run it daily during the first week.
+
+## Go-live checklist (real money)
+
+Paper results are evidence that the pipeline works, not that a strategy has an edge. Before any real money:
+
+1. **Paper period.** At least 21 sessions (about a month) on the paper or simulated account that will be copied, and `health` passing for the last 5 sessions.
+2. **Review.** The scoreboard is understood: no unexplained losses, rejects or mismatches, and the drawdown is no deeper than 15%.
+3. **Small sleeve.** A new account file with `broker.mode: live`, a small `capital.max_capital`, `retire` limits set, and `go_live.paper_record_account` naming the paper account.
+4. **Both gates.**
+   - The software gate: `go_live` checks the paper account's session count, drawdown, retirement and recent mismatch or run-failure alerts. It refuses to build a live broker otherwise and alerts on Discord.
+   - The human gate: `TRADING_LIVE_CONFIRM=I_ACCEPT_REAL_MONEY_RISK` in `.secrets.env`.
+5. **Kill switch.** `python -m trading.deploy.main kill on` blocks new orders immediately. Existing positions keep their broker-side protective stops.
+6. **Rolling back.**
+   - Delete `TRADING_LIVE_CONFIRM` from `.secrets.env`, or set `broker.mode: paper`. The next run refuses live trading.
+   - Run `kill on` to stop trading now.
+   - Close positions in the Alpaca dashboard if needed.
+   - `scripts/deploy.sh` with the previous commit's branch restores the earlier code.
 
 ## Deployment on a cloud VM (next)
 

@@ -180,15 +180,24 @@ def test_health_report_pass_and_attention(tmp_path):
     assert "POSITION MISMATCH" in bad_part and "pre-close:MISSING" in bad_part   # a dry run is not a run
     text, ok = wd.health_report([good], now, 1, weekdays)
     assert ok and "OVERALL: PASS" in text
+    text, ok = wd.health_report([good], now, 3, weekdays)                    # days before the account began
+    assert ok and text.count("not started") == 2
+    journal(good, {"ts": f"{WED}T15:30:00", "event": "pre_close_skipped",
+                   "reason": "order check failed: order above max_order_notional"})
+    text, ok = wd.health_report([good], now, 1, weekdays)
+    assert not ok and "ABORTED: order check failed" in text
 
 
 def test_health_flags_rejects_and_missing_briefs(tmp_path):
     n = cfg(tmp_path, "n", strategy="news_regime")
+    briefs = tmp_path / "briefs"
+    briefs.mkdir()
+    (briefs / "2026-12-15_midday.json").write_text("{}")                     # briefs began the day before
     journal(n, {"ts": f"{WED}T15:10:00", "event": "pre_close_submitted",
                 "results": [{"symbol": "AAA", "id": None, "error": "insufficient buying power"}]},
             {"ts": f"{WED}T16:25:00", "event": "post_close", "equity": 1, "capital": 1})
     text, ok = wd.health_report([n], dt.datetime.combine(WED, dt.time(18, 0)), 1, weekdays,
-                                briefs_dir=tmp_path / "none")
+                                briefs_dir=briefs)
     assert not ok and "1 REJECTED" in text and "MISSING: morning, midday" in text
 
 

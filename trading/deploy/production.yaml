@@ -58,5 +58,12 @@ retire:
   max_loss: null        # loss from the sleeve's first post-close value, e.g. 0.10
   max_drawdown: null    # drawdown from the sleeve's peak, e.g. 0.15
 
+go_live:
+  # Checked only when broker.mode is live (on top of TRADING_LIVE_CONFIRM). The named paper or
+  # simulated account must have a clean record first; see the go-live checklist in docs/DEPLOYMENT.md.
+  paper_record_account: null   # e.g. alpaca_paper_nearmiss; null = live trading refused
+  min_paper_sessions: 21       # post-close records in its equity history
+  max_paper_drawdown: 0.15     # its sleeve drawdown may not be deeper than this
+
 state_dir: trading/state
 alert_webhook_env: TRADING_ALERT_WEBHOOK
