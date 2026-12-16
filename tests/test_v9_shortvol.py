@@ -143,3 +143,11 @@ def test_book_is_weekly_decile_long_short():
     assert np.allclose(w[cols[:k]], 0.5 / k)        # lowest abnormal shorting: long
     assert np.allclose(w[cols[-k:]], -0.5 / k)      # highest: short
     assert (w[cols[k:-k]] == 0).all()
+
+
+def test_parse_file_without_header():
+    body = OLD_FILE.split("\n", 1)[1]
+    df = finra_short.parse_file(body)
+    assert len(df) == 3 and df.loc[df.symbol == "AAPL", "total_volume"].item() == 6000
+    new_body = NEW_FILE.split("\n", 1)[1]
+    assert finra_short.parse_file(new_body).loc[lambda d: d.symbol == "AAPL", "total_volume"].item() == 4000

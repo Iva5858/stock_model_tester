@@ -5,8 +5,9 @@ Source: FINRA's free daily files
 the Nasdaq and NYSE trade reporting facilities (off-exchange trades
 reported to FINRA), from 2009-08-05. Pipe-delimited; the header is
 ``Date|Symbol|ShortVolume|ShortExemptVolume|TotalVolume|Market`` (files
-before about 2011 lack ``ShortExemptVolume``) and older files end with a
-row-count footer line. Holidays and weekends answer HTTP 403/404.
+before about 2011 lack ``ShortExemptVolume``), older files end with a
+row-count footer line, and a few lack the header line. Holidays and
+weekends answer HTTP 403/404 (or an XML error page).
 
 Cached compactly under ``data/cache/finra/``:
   * ``short_<YEAR>.parquet``  date, symbol, short_volume, total_volume,
@@ -46,6 +47,8 @@ FIRST_DAY = pd.Timestamp("2009-08-05")
 MAX_RPS = 5.0
 RECHECK_DAYS = 7          # calendar days before today whose results are re-checked
 COLUMNS = ["date", "symbol", "short_volume", "total_volume"]
+HEADER_OLD = ["Date", "Symbol", "ShortVolume", "TotalVolume", "Market"]
+HEADER_NEW = ["Date", "Symbol", "ShortVolume", "ShortExemptVolume", "TotalVolume", "Market"]
 
 _lock = threading.Lock()
 _last_request = [0.0]
@@ -70,6 +73,9 @@ def parse_file(text: str, symbols: set[str] | None = None) -> pd.DataFrame:
     """One venue file -> date, symbol, short_volume, total_volume (footer dropped)."""
     if not text or "|" not in text:
         return pd.DataFrame(columns=COLUMNS)
+    first = text.lstrip().split("\n", 1)[0].split("|")
+    if first[0].strip().isdigit():          # a few files (e.g. FNSQ 2010-11-22) lack the header
+        text = "|".join(HEADER_NEW if len(first) == 6 else HEADER_OLD) + "\n" + text
     df = pd.read_csv(io.StringIO(text), sep="|", dtype=str, keep_default_na=False)
     df.columns = [c.strip() for c in df.columns]
     df = df[df["Date"].str.fullmatch(r"\d{8}") & (df.get("Symbol", "") != "")]
@@ -112,7 +118,8 @@ def _get(url: str, retries: int = 5) -> str | None:
             time.sleep(2 ** (attempt + 1))
             continue
         if r.status_code == 200:
-            return r.text
+            # an XML error page served with 200 means no file
+            return None if r.text.lstrip().startswith("<") else r.text
         if r.status_code in (403, 404):
             return None
         logger.warning("FINRA %s -> HTTP %s, retrying", url, r.status_code)
@@ -126,9 +133,14 @@ def fetch_day(day: pd.Timestamp, symbols: set[str] | None) -> tuple[pd.DataFrame
     frames, n = [], 0
     for venue in VENUES:
         text = _get(URL.format(venue=venue, ymd=ymd))
-        if text is not None:
-            n += 1
+        if text is None:
+            continue
+        try:
             frames.append(parse_file(text, symbols))
+        except Exception as exc:  # noqa: BLE001 - one malformed file must not stop a long download
+            logger.error("FINRA %s %s: unparseable file (%s); counted as missing", venue, ymd, exc)
+            continue
+        n += 1
     df = combine_venues(frames)
     # Use the requested date: a file always describes its own day.
     df["date"] = pd.Timestamp(day)
