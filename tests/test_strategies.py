@@ -61,6 +61,7 @@ SMALL = {"pca_stat_arb": {"n_factors": 3, "pca_window": 120, "resid_window": 40}
          "seasonality": {"min_years": 1}, "seasonality_ls": {"min_years": 1},
          "corr_timing": {"min_history": 120},
          "vrp_timing": {"min_history": 120},
+         "momentum_state": {"state_window": 120},
          "combo": {"component_params": {"corr_timing": {"min_history": 120}}}}
 
 
