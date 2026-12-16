@@ -121,4 +121,19 @@ Why these eight: none duplicates a tested rule (see `docs/STRATEGIES.md`). Each 
 
 ## Deviations
 
-(none yet)
+Implementation readings, written before the holdout run. None changes a parameter; each picks the most literal reading where the rule left a detail open.
+
+- **`peer_momentum`:** a stock gets a score only when all 10 peers have a correlation (≥ 200 common observations in the 252-row window ending at *t*) and a 21-session return. Otherwise it is not ranked.
+- **`size_lead_lag`:** removed members with no known sector are labelled "Unknown" in `panel.sectors`. That is not a GICS sector, so they are excluded like "Index". Thirds are cross-sectional percentile ranks of the 63-session median dollar volume: leaders > 2/3, laggers ≤ 1/3. A sector needs at least one leader and one lagger. With two qualifying sectors, all their laggers share one equal-weight book. The 5-session return is close *t* over close *t−5*.
+- **`friday_drift`:**
+  - d0 is the panel session before the storage date, so an EAR stored on the Tuesday after a Monday holiday has d0 = Friday.
+  - If a stock has a newer qualifying event, its 60-session hold restarts from that event.
+  - The eligibility filter applies on every held day, as in the other event books.
+  - The non-Friday diagnostic runs as a reference config, `friday_drift[friday=False]`, which is not counted as a trial.
+- **`momentum_state`:** the 24-month SPY return uses the adjusted (total-return) close. While SPY has fewer than 504 sessions in the panel (the panel starts 2000-01-03, so until early 2002), the state is undefined and the rule's "otherwise" branch holds `equal_weight`.
+- **`magic_formula`:**
+  - Removed members with an "Unknown" sector are not excluded, because only known Financials and Utilities are.
+  - Ranks use average ranks for ties.
+  - If fewer than 30 names qualify, all qualifying names are held.
+- **`max_lottery`:** the legs are 100% long and 100% short (200% gross), as written. Earlier market-neutral books used 50/50. Borrow (50 bps a year) is charged on the full 100% short.
+- **`opex_week`, `halloween`:** they use the same NYSE holiday calendar as `turn_of_month`. One-off closures (2001-09-11 week, 2012 Hurricane Sandy, days of mourning) are not modelled, as in v3.
