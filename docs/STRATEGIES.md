@@ -88,7 +88,7 @@ Common conventions in the rules below:
 ## LLM research (forward test only)
 
 ### `news_regime` — paper trading, simulated
-- **What:** An AI research agent reads the news twice a day and writes a structured brief. A fixed rule turns the brief into positions: the index, sector ETFs and single stocks.
+- **What:** An AI research agent reads the news, politics and geopolitics twice a day and writes a structured brief. Traditional quant checks (trend, momentum, volatility, quality, value) then vet every company and sector it flags, and a fixed rule combines the two into positions: the index, sector ETFs and single stocks.
 - **How it trades:**
   - **Agent** (`trading/deploy/research_agent.py`): Claude Opus 5.5 through headless Claude Code on the owner's subscription, with web search and fetch only, run by launchd.
     - **Morning brief (05:45 ET):** overnight markets and futures; US politics and policy (tariffs, Congress, regulation, elections); geopolitics (wars, US-China, sanctions, energy); global central banks and macro; commodities and supply chains; company news; today's calendar. Traded at the open with market-on-open orders.
@@ -96,11 +96,15 @@ Common conventions in the rules below:
     - Each brief has a risk score and confidence, a stand-down flag, scores for all 11 sector ETFs, up to 25 S&P 500 stocks with dated catalysts, events, a full report and sources.
     - A **watchlist** across daily, weekly, monthly and yearly horizons is carried forward every run (new / ongoing / escalating / fading / resolved / dropped), so long-running themes are tracked for months.
     - The agent never sizes or places trades.
-  - **Rule:**
+  - **Rule:** the agent supplies information; traditional quant checks vet it; a position needs both.
     - Stand-down or a stale brief (more than 3 days old) means cash.
-    - Exposure = clip(0.5 + 0.5 × risk × confidence, 0, 1).
-    - 40% of exposure goes to up to 10 stocks (score × confidence ≥ 0.4, at most 4% each).
-    - 30% goes to up to 3 sector ETFs (score ≥ 0.3).
+    - Exposure = 0.5 × agent tone (clip(0.5 + 0.5 × risk × confidence, 0, 1)) + 0.5 × market quant view (SPY trend × volatility scale).
+    - 40% of exposure goes to up to 10 stocks. Each needs positive news (score × confidence ≥ 0.2) and must pass the quant check:
+      - above its 200-day average;
+      - top half of index members on a composite of 12-1 momentum, low volatility, gross profitability and earnings yield.
+      
+      Stocks are ranked on both views.
+    - 30% goes to up to 3 sector ETFs with positive news, top-half 6-month momentum and an uptrend.
     - The rest goes to SPY. Long only.
   - **Retirement:** permanent liquidation and stop at a 5% loss or a 10% drawdown of the sleeve. Only a human can re-enable it.
 - **Why it might work:** LLM readings of news headlines predicted next-day returns in Lopez-Lira & Tang (2023). Media tone predicts market returns (Tetlock 2007). Multi-agent LLM traders are an active research line (TradingAgents, Xiao et al. 2024). The evidence is young, concentrated in small caps, and decays, so this is a screening test.

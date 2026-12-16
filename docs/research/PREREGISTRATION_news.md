@@ -23,11 +23,17 @@ Every earlier strategy was developed on 2003–2017 and judged once on 2018+. An
     - a watchlist across daily, weekly, monthly and yearly horizons, carried forward every run
     - a full Markdown report and sources
   - The agent never sizes or places trades.
-- **Rule** (`strategy/library/news_regime.py`): fixed parameters.
+- **Rule** (`strategy/library/news_regime.py`, as amended by B below): fixed parameters. The agent supplies information; traditional quant checks vet it; a position needs both.
   - Stand-down, or no brief in the last 3 days: **cash**.
-  - Exposure E = clip(0.5 + 0.5·s·c, 0, 1). A neutral or unsure brief means 50% invested.
-  - Stocks (40% of E): names with score × confidence ≥ 0.4 that are S&P 500 members with a price, at most 10. Each gets 0.4·E/10 (at most 4% of capital).
-  - Sectors (30% of E): ETFs with score ≥ 0.3, at most 3, each 0.3·E/3.
+  - Exposure E = 0.5·agent_E + 0.5·quant_E.
+    - agent_E = clip(0.5 + 0.5·s·c, 0, 1).
+    - quant_E = trend × vol scale. Trend is 1 if SPY is above its 200-day average, else 0.5; vol scale is min(1, 16% / SPY's 63-day volatility).
+  - Stocks (40% of E): the agent's names with score × confidence ≥ 0.2 that also pass the quant check:
+    - above the 200-day average;
+    - a quant score ≥ 0.5, where the quant score is the mean percentile among index members of 12-1 momentum, low 63-day volatility, gross profitability and earnings yield (SEC filings, when available).
+    
+    Ranked by 0.5·agent strength + 0.5·quant score, at most 10, each 0.4·E/10.
+  - Sectors (30% of E): ETFs with agent score ≥ 0.15 that are above their 200-day average and in the top half of the 11 by 126-day momentum. Ranked by 0.5·agent + 0.5·momentum percentile, at most 3.
   - SPY gets the rest of E. Long only.
 - **Account** (`trading/deploy/accounts/news_regime_sim.yaml`):
   - $50k simulated, with the same risk overlay as the other accounts.
@@ -74,3 +80,10 @@ This is trial **181**. Changing the prompt, the model, the rule parameters or th
   - commodities and supply-chain shocks
   
   It also asks the agent to trace each development to the sectors and stocks it affects. The first brief (2026-12-16 midday) was written with version 1. Every brief records its `prompt_version`. No result had been seen, so this does not count as a new trial.
+- **Amendment B (2026-12-16, after the first brief was read but before any trade or score).** The rule changed from "agent scores straight into weights" to "agent information × traditional quant check", as described under Roles.
+  - Exposure blends the agent's tone with SPY's trend and volatility.
+  - A stock needs positive news and a quant score in the top half (momentum, low volatility, profitability, value) and must be above its 200-day average.
+  - A sector needs positive news, top-half momentum and an uptrend.
+  - The agent thresholds were lowered (stocks 0.4 → 0.2, sectors 0.3 → 0.15), because the quant check now filters.
+  
+  Reason: the owner asked that the agent's views be confirmed by traditional frameworks rather than traded directly. The first brief's content was known when this was written, but no trade or outcome existed. Not counted as a new trial.

@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from data.news_briefs import briefs_frame, load_briefs, normalise, save_brief
-from strategy.library.news_regime import NewsRegime, brief_to_weights
+from strategy.library.news_regime import NewsRegime, brief_to_weights, quant_view
 
 P = NewsRegime.defaults
 
@@ -56,9 +56,9 @@ def test_rule_exposure_sleeves_and_caps():
                                           ("DDD", -0.9, 0.9), ("ZZZ", 1, 1)],
               sectors={"XLK": 0.8, "XLE": 0.5, "XLU": 0.2, "XLV": 0.4, "XLF": 0.35})
     w = brief_to_weights(b, {"AAA", "BBB", "CCC", "DDD"}, {"XLK", "XLE", "XLU", "XLV", "XLF"}, P)
-    E = 0.5 + 0.5 * 0.6 * 0.8
+    E = 0.5 + 0.5 * 0.6 * 0.8                                          # no price history: agent only
     assert w.sum() == pytest.approx(E)
-    assert set(w.index) == {"AAA", "BBB", "XLK", "XLE", "XLV", "SPY"}   # CCC/DDD below bar, ZZZ not tradable
+    assert set(w.index) == {"AAA", "BBB", "CCC", "XLK", "XLE", "XLV", "SPY"}   # DDD negative, ZZZ not tradable
     assert w["AAA"] == pytest.approx(0.4 * E / 10)                    # one slot of ten, never the whole sleeve
     assert w["XLK"] == pytest.approx(0.3 * E / 3)
     assert (w >= 0).all()
@@ -95,7 +95,8 @@ def test_generate_maps_brief_to_previous_session():
     sig = NewsRegime().generate(p, {"news_brief": frame})
     rows = sig.targets.dropna(how="all")
     assert list(rows.index) == [p.close.index[9]]                     # decided before day's open, lag 1 -> traded at day's close
-    assert rows.iloc[0]["AAA"] > 0 and rows.iloc[0].sum() == pytest.approx(0.5 + 0.5 * 0.6 * 0.8)
+    agent_E, quant_E = 0.5 + 0.5 * 0.6 * 0.8, 1.0                      # flat prices: trend up, no vol
+    assert rows.iloc[0]["AAA"] > 0 and rows.iloc[0].sum() == pytest.approx(0.5 * agent_E + 0.5 * quant_E)
     empty = NewsRegime().generate(p, {"news_brief": briefs_frame([])})
     assert empty.targets.isna().all().all()                           # no briefs, no trades
 
@@ -109,7 +110,7 @@ def test_live_snapshot_latest_brief_and_staleness():
     w, at = s.live_snapshot(p, {"news_brief": f}, pd.Timestamp("2026-12-17 09:10"))
     assert at == pd.Timestamp("2026-12-17 06:05") and w["AAA"] > 0   # the afternoon brief is not visible yet
     w, at = s.live_snapshot(p, {"news_brief": f}, pd.Timestamp("2026-12-17 15:05"))
-    assert at == pd.Timestamp("2026-12-17 14:30") and w.sum() == pytest.approx(0.25)
+    assert at == pd.Timestamp("2026-12-17 14:30") and w.sum() == pytest.approx(0.5 * 0.25 + 0.5 * 1.0)
     w, at = s.live_snapshot(p, {"news_brief": f}, pd.Timestamp("2026-12-22 09:10"))
     assert w.sum() == 0 and at == pd.Timestamp("2026-12-22")          # stale: cash, decided once today
     w, at = s.live_snapshot(p, {"news_brief": briefs_frame([])}, pd.Timestamp("2026-12-17 09:10"))
@@ -178,3 +179,53 @@ def test_prompt_contains_rules_and_schema_fields():
     for s in ("MIDDAY", "stand_down", "watchlist", "AAA", "XLRE", "Never invent", "Geopolitics",
               "tariffs", "Congress", "central banks", "transmission"):
         assert s in p
+
+
+# ── the quant check: news alone is not enough ─────────────────────────────
+def _trend_panel():
+    idx = pd.bdate_range("2025-06-02", periods=300)
+    t = np.arange(300)
+    rng = np.random.default_rng(0)
+    cols = {"SPY": 100 * 1.0004 ** t, "UP": 50 * 1.001 ** t, "UP2": 30 * 1.0008 ** t,
+            "DOWN": 80 * 0.998 ** t, "WILD": 40 * np.exp(np.cumsum(rng.normal(0, 0.04, 300))),
+            "XLK": 60 * 1.001 ** t, "XLE": 60 * 0.999 ** t}
+    close = pd.DataFrame(cols, index=idx)
+    mem = pd.DataFrame(False, index=idx, columns=close.columns)
+    mem[["UP", "UP2", "DOWN", "WILD"]] = True
+
+    class P_:
+        pass
+    p = P_()
+    p.close, p.open, p.volume, p.membership = close, close, close * 0 + 1e6, mem
+    p.sectors = {"SPY": "Index", "UP": "Tech", "UP2": "Tech", "DOWN": "Tech", "WILD": "Tech",
+                 "XLK": "Information Technology", "XLE": "Energy"}
+    p.rf_daily = None
+    return p
+
+
+def test_quant_check_vetoes_good_news_on_weak_stocks():
+    p = _trend_panel()
+    row = p.close.index[-1]
+    q = quant_view(p, row)
+    assert not q["above_sma"]["DOWN"] and q["above_sma"]["UP"]
+    b = brief(risk=0.5, conf=0.8, stocks=[("DOWN", 1, 1), ("WILD", 1, 1), ("UP", 0.5, 0.6)],
+              sectors={"XLK": 0.5, "XLE": 0.9})
+    w = brief_to_weights(b, {"UP", "UP2", "DOWN", "WILD"}, {"XLK", "XLE"}, NewsRegime.defaults, q)
+    assert "DOWN" not in w and "XLE" not in w       # great news, but downtrend: vetoed
+    assert "UP" in w and "XLK" in w                  # news and numbers agree
+    assert "UP2" not in w                            # strong numbers but no news: not bought
+    assert w.sum() == pytest.approx(0.5 * (0.5 + 0.5 * 0.4) + 0.5 * q["quant_E"])
+
+
+def test_quant_view_uses_data_up_to_row_only():
+    p = _trend_panel()
+    row = p.close.index[-50]
+    a = quant_view(p, row)
+
+    class Cut:
+        pass
+    c = Cut()
+    c.close, c.membership, c.sectors = p.close.loc[:row], p.membership.loc[:row], p.sectors
+    b = quant_view(c, row)
+    pd.testing.assert_series_equal(a["stock_score"], b["stock_score"])
+    assert a["quant_E"] == b["quant_E"]

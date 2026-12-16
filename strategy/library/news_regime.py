@@ -6,18 +6,27 @@ brief (``data/news_briefs.py``). The agent decides nothing; this rule turns
 the brief's numbers into weights, the same way every time (pre-registered
 in ``docs/research/PREREGISTRATION_news.md``).
 
-Rule, given risk score s in [-1, 1] and confidence c in [0, 1]:
+The agent supplies *information*: what is happening and which companies and
+industries it helps or hurts. Traditional quant checks decide whether each
+candidate is also a sound investment, and the two are combined. Nothing is
+bought on the news alone or on the numbers alone.
+
+Rule (pre-registered; s = risk score in [-1, 1], c = confidence in [0, 1]):
 
 * stand_down, or no brief newer than ``stale_days``: all cash.
-* equity exposure E = clip(base + slope * s * c, 0, 1).
-* of E: ``stock_sleeve`` goes to single stocks, ``sector_sleeve`` to sector
-  ETFs, the rest to SPY.
-* stocks: names with score * confidence >= ``stock_threshold`` that are
-  index members with a price, best first, at most ``max_stocks``; each gets
-  stock_sleeve * E / max_stocks (so one name never gets the whole sleeve).
-* sectors: ETFs with score >= ``sector_threshold``, best first, at most
-  ``max_sectors``; each gets sector_sleeve * E / max_sectors.
-* whatever the stock and sector slots leave unused goes to SPY. Long only.
+* exposure E = 0.5 * agent_E + 0.5 * quant_E, where agent_E = clip(0.5 + 0.5*s*c, 0, 1)
+  and quant_E = trend * vol: trend = 1 if SPY is above its 200-day average else 0.5;
+  vol = min(1, 16% / SPY's 63-day realised volatility).
+* stocks (``stock_sleeve`` of E): the agent's names with score * confidence >= 0.2
+  that pass the quant check: above their 200-day average, and a quant score >= 0.5,
+  where the quant score is the mean cross-sectional percentile (among index members)
+  of 12-1 momentum, low 63-day volatility, gross profitability and earnings yield
+  (the last two from SEC filings, when available). Ranked by
+  0.5 * agent strength + 0.5 * quant score; at most ``max_stocks``, one slot each.
+* sectors (``sector_sleeve`` of E): ETFs with agent score >= 0.15 that are above their
+  200-day average and in the top half of the 11 sector ETFs by 126-day momentum.
+  Ranked by 0.5 * agent score + 0.5 * momentum percentile; at most ``max_sectors``.
+* unused slots go to SPY. Long only.
 
 Backtests: there are no historical briefs (an LLM already knows what
 happened after any past date, so a backtest of it would be contaminated).
@@ -32,29 +41,90 @@ import pandas as pd
 from .base import BaseStrategy, StrategySignal, register_strategy
 
 
-def brief_to_weights(brief: dict, stocks_ok: set[str], etfs_ok: set[str], p: dict) -> pd.Series:
-    """The pre-registered rule: one brief -> long-only weights summing to <= 1."""
+def _pct(x: pd.Series) -> pd.Series:
+    x = x.dropna()
+    return x.rank(pct=True) if len(x) else x
+
+
+def quant_view(panel, row: pd.Timestamp, fundamentals: dict | None = None) -> dict:
+    """Traditional checks as of the close of ``row`` (data up to that close only)."""
+    close = panel.close.loc[:row]
+    n = len(close)
+    last = close.iloc[-1]
+    ret = close.pct_change(fill_method=None).iloc[-64:]
+    sma200 = close.iloc[-200:].mean() if n >= 200 else pd.Series(np.nan, index=close.columns)
+    above = (last > sma200) | sma200.isna()             # too little history: do not veto on trend
+    vol63 = ret.std() * np.sqrt(252)
+    mem = panel.membership.loc[row]
+    members = [t for t in close.columns if mem.get(t, False) and pd.notna(last[t])]
+
+    parts = []
+    if n > 252:
+        mom = close.iloc[-22] / close.iloc[-253] - 1     # 12-1 momentum
+        parts.append(_pct(mom[members]))
+    parts.append(_pct(-vol63[members]))
+    for key in ("gross_profitability", "earnings_yield"):
+        f = (fundamentals or {}).get(key)
+        if f is not None and len(f):
+            v = f.loc[:row]
+            if len(v):
+                parts.append(_pct(v.iloc[-1].reindex(members)))
+    stock_score = pd.concat(parts, axis=1).mean(axis=1, skipna=True) if parts else pd.Series(dtype=float)
+
+    etfs = [t for t in close.columns if not mem.get(t, False) and t != "SPY" and pd.notna(last[t])
+            and panel.sectors.get(t, "") not in ("", "Index", "Unknown")]
+    etf_mom = (close[etfs].iloc[-1] / close[etfs].iloc[-127] - 1) if n > 127 else pd.Series(np.nan, index=etfs)
+
+    spy_trend = 1.0 if ("SPY" not in close or bool(above.get("SPY", True))) else 0.5
+    spy_vol = float(vol63.get("SPY", np.nan)) if "SPY" in vol63 else np.nan
+    vol_scale = 1.0 if not np.isfinite(spy_vol) or spy_vol <= 0 else min(1.0, 0.16 / spy_vol)
+    return {"stock_score": stock_score, "above_sma": above, "etf_pct": _pct(etf_mom),
+            "quant_E": spy_trend * vol_scale}
+
+
+def brief_to_weights(brief: dict, stocks_ok: set[str], etfs_ok: set[str], p: dict,
+                     quant: dict | None = None) -> pd.Series:
+    """The pre-registered rule: agent information x quant check -> long-only weights (sum <= 1).
+    ``quant=None`` (no price history) skips the checks; used only in unit tests."""
     m = brief.get("market", {})
     if m.get("stand_down"):
         return pd.Series(dtype=float)
     s, c = float(m.get("risk_score", 0.0)), float(m.get("confidence", 0.0))
-    E = float(np.clip(p["base"] + p["slope"] * s * c, 0.0, 1.0))
-    w: dict[str, float] = {}
+    agent_E = float(np.clip(0.5 + 0.5 * s * c, 0.0, 1.0))
+    E = agent_E if quant is None else 0.5 * agent_E + 0.5 * float(quant["quant_E"])
+    E = float(np.clip(E, 0.0, 1.0))
     if E <= 0:
         return pd.Series(dtype=float)
+    w: dict[str, float] = {}
 
-    picks = sorted(((x["score"] * x["confidence"], x["ticker"]) for x in brief.get("stocks", [])
-                    if x["ticker"] in stocks_ok and x["score"] * x["confidence"] >= p["stock_threshold"]),
-                   reverse=True)[: p["max_stocks"]]
-    per_stock = p["stock_sleeve"] * E / p["max_stocks"]
-    for _, t in picks:
-        w[t] = per_stock
+    cands = []
+    for x in brief.get("stocks", []):
+        t, strength = x["ticker"], x["score"] * x["confidence"]
+        if t not in stocks_ok or strength < p["stock_threshold"]:
+            continue
+        if quant is not None:
+            q = quant["stock_score"].get(t, np.nan)
+            if not (pd.notna(q) and q >= p["quant_threshold"] and bool(quant["above_sma"].get(t, False))):
+                continue
+            cands.append((0.5 * strength + 0.5 * q, t))
+        else:
+            cands.append((strength, t))
+    for _, t in sorted(cands, reverse=True)[: p["max_stocks"]]:
+        w[t] = p["stock_sleeve"] * E / p["max_stocks"]
 
-    secs = sorted(((v["score"], k) for k, v in (brief.get("sectors") or {}).items()
-                   if k in etfs_ok and v["score"] >= p["sector_threshold"]), reverse=True)[: p["max_sectors"]]
-    per_sector = p["sector_sleeve"] * E / p["max_sectors"]
-    for _, k in secs:
-        w[k] = w.get(k, 0.0) + per_sector
+    secs = []
+    for k, v in (brief.get("sectors") or {}).items():
+        if k not in etfs_ok or v["score"] < p["sector_threshold"]:
+            continue
+        if quant is not None:
+            q = quant["etf_pct"].get(k, np.nan)
+            if not (pd.notna(q) and q >= 0.5 and bool(quant["above_sma"].get(k, False))):
+                continue
+            secs.append((0.5 * v["score"] + 0.5 * q, k))
+        else:
+            secs.append((v["score"], k))
+    for _, k in sorted(secs, reverse=True)[: p["max_sectors"]]:
+        w[k] = w.get(k, 0.0) + p["sector_sleeve"] * E / p["max_sectors"]
 
     w["SPY"] = w.get("SPY", 0.0) + max(E - sum(w.values()), 0.0)
     return pd.Series(w, dtype=float)
@@ -64,15 +134,15 @@ def brief_to_weights(brief: dict, stocks_ok: set[str], etfs_ok: set[str], p: dic
 class NewsRegime(BaseStrategy):
     name = "news_regime"
     default_universe = "sp500_etfs"
-    description = ("LLM research brief (risk tone, sectors, single stocks) -> fixed rule: exposure "
-                   "0-100%, up to 10 stocks and 3 sector ETFs, rest SPY; stand-down = cash")
+    description = ("LLM research brief (news, politics, geopolitics) x traditional quant checks "
+                   "(trend, momentum, volatility, quality, value): exposure 0-100%, up to 10 stocks "
+                   "and 3 sector ETFs that pass both, rest SPY; stand-down = cash")
     reference = ("Lopez-Lira & Tang (2023) 'Can ChatGPT Forecast Stock Price Movements?'; "
                  "Tetlock (2007) 'Giving Content to Investor Sentiment', JF; "
                  "Xiao et al. (2024) TradingAgents (arXiv:2412.20138)")
-    requires = ("news_brief",)
-    defaults = {"base": 0.5, "slope": 0.5, "stock_sleeve": 0.4, "sector_sleeve": 0.3,
-                "max_stocks": 10, "stock_threshold": 0.4, "max_sectors": 3,
-                "sector_threshold": 0.3, "stale_days": 3}
+    requires = ("news_brief", "fundamentals")
+    defaults = {"stock_sleeve": 0.4, "sector_sleeve": 0.3, "max_stocks": 10, "stock_threshold": 0.2,
+                "quant_threshold": 0.5, "max_sectors": 3, "sector_threshold": 0.15, "stale_days": 3}
 
     # ── helpers ────────────────────────────────────────────────────────────
     @staticmethod
@@ -107,7 +177,8 @@ class NewsRegime(BaseStrategy):
                 continue
             row = idx[pos]
             stocks, etfs = self._tradable(panel, row)
-            w = brief_to_weights(brief, stocks, etfs, self.params)
+            w = brief_to_weights(brief, stocks, etfs, self.params,
+                                 quant_view(panel, row, (inputs or {}).get("fundamentals")))
             targets.loc[row] = 0.0
             if len(w):
                 targets.loc[row, w.index] = w.values
@@ -129,7 +200,8 @@ class NewsRegime(BaseStrategy):
         if (now - t) > pd.Timedelta(days=self.params["stale_days"]):
             return cash, now.normalize()
         stocks, etfs = self._tradable(panel, row)
-        w = brief_to_weights(brief, stocks, etfs, self.params)
+        w = brief_to_weights(brief, stocks, etfs, self.params,
+                             quant_view(panel, row, (inputs or {}).get("fundamentals")))
         return (w if len(w) else cash), t
 
     # ── synthetic briefs for the look-ahead test ───────────────────────────
