@@ -189,6 +189,31 @@ Rules are in [PREREGISTRATION_v7.md](PREREGISTRATION_v7.md); the report is in [R
 
 **FAIL.** The development-period alpha did not survive, and buying sharp drops in volatile names was badly hurt by the 2020 crash. As pre-registered, it is still forward-tested in a simulated account, because its holdout Sharpe is above the 0.30 archive bar. It is the no-news-filter control for `news_movers`, in which the research agent buys only drops without fundamental news and jumps on fundamental news (Chan 2003). `news_movers` cannot be backtested. **Trials: 181 backtested (`vol_reversal` is trial 182), plus 2 forward-only (`news_regime` 181, `news_movers` 183): 183 in all.**
 
+## 11. Suite v8 (pre-registered): eight more published anomalies
+
+Eight rules that use only data already in the pipeline: prices, the v4 `earnings_ear` and `fundamentals` providers, and the NYSE calendar. Rules are in [PREREGISTRATION_v8.md](PREREGISTRATION_v8.md), with implementation readings logged as deviations before the run. The report is in [RESULTS_v8.md](RESULTS_v8.md). Holdout benchmark: SPY Sharpe 0.59, max drawdown −34%.
+
+| Strategy | Category | Dev Sharpe | Holdout Sharpe | Holdout max DD | Key test | Verdict |
+|---|---|---:|---:|---:|---|---|
+| size_lead_lag | long-only | 0.61 | 0.56 | −31% | alpha vs equal weight t = 0.9 | Fail |
+| momentum_state | long-only | 0.47 | 0.48 | −37% | t = 0.6 | Fail |
+| magic_formula | long-only | 0.76 | 0.42 | −41% | t = −0.3 | Fail |
+| friday_drift | long-only | 0.40 | 0.35 | −33% | t = −0.9 | Fail |
+| peer_momentum | long-only | 0.25 | 0.29 | −33% | t = −0.4 | Fail, archived |
+| halloween | SPY timing | 0.39 | 0.298 | −34% | alpha vs SPY −2.9% (t −1.0) | Fail, archived |
+| opex_week | SPY timing | 0.21 | −0.41 | −32% | alpha vs SPY −5.9% (t −2.1) | Fail, archived |
+| max_lottery | market-neutral | −0.14 | −0.50 | −75% | PSR 0.07 | Fail, archived |
+
+**No pass and no near-miss.** No long-only book reached alpha t ≥ 1.5, and no timing rule came within 0.05 of SPY's Sharpe, so none goes to paper trading.
+
+**`size_lead_lag` is the closest.** Its development alpha vs SPY was 10.8% (t 2.5), and its full-period Fama-French-6 alpha is 6.4% (t 2.1). On the holdout it has a 0.56 Sharpe with a smaller drawdown than SPY, but alpha vs equal weight t = 0.9. It trades 84× a year and breaks even at 23 bps, so the edge, if real, is thin after realistic costs.
+
+**`magic_formula` repeats the fundamentals decay.** Its development Sharpe of 0.76 effectively covers only 2010–2017, because XBRL coverage starts in 2009. It fell to 0.42 out of sample with no alpha, like `quality_value`, `payout_yield` and `sue_drift`.
+
+**The two calendar rules failed outright.** `opex_week` had a negative holdout CAGR (−1.2%) although it sat in T-bills three-quarters of the time (alpha vs SPY t −2.1). `halloween` missed the archive bar by 0.002 and earned about half of SPY's return (CAGR 6.3% vs 12.9%) with the same drawdown. **`friday_drift` did worse than its own non-Friday control** (holdout 0.35 vs 0.46), so the inattention effect did not appear in large caps. `max_lottery` (100% long low-MAX, 100% short high-MAX) lost money in both periods, with a −75% holdout drawdown.
+
+**Running total:** 189 backtested trials across v3–v8 (v8 is trials 184–191), plus 2 forward-only (`news_regime`, `news_movers`): 191 in all. The luck bar for the best development Sharpe is now **1.09**. No development Sharpe in v8 came near it (best 0.76), and every v8 dev DSR is below 0.2. Still no strategy has out-of-sample evidence of beating SPY after costs.
+
 ## References
 
 Avellaneda & Lee (2010); Bailey & López de Prado (2012, 2014); Barroso & Santa-Clara (2015); Blitz, Huij & Martens (2011); Faber (2007); Frazzini & Pedersen (2014); George & Hwang (2004); Goyal & Welch (2008); Gu, Kelly & Xiu (2020); Jegadeesh & Titman (1993); McLean & Pontiff (2016); Moreira & Muir (2017); Moskowitz, Ooi & Pedersen (2012); Politis & Romano (1994). Full citations sit next to each strategy in `python run.py alpha list` and in RESULTS.md.

@@ -2,7 +2,7 @@
 
 A living reference for every **active** strategy in the registry: what it is, how it trades, why it might work, what the evidence says and where it stands now. `python run.py alpha list` shows the same set; `--all` adds the archived ones.
 
-**Honest status (2026-12-16):** across suites v3–v7 (181 backtested trials, plus 2 forward-only), **no strategy has passed out of sample** in any meaningful sense. `credit_timing` (v6) formally passed the timing rule, but by 0.002 Sharpe. Four near-misses (`dividend_increase`, `corr_timing`, `trend_vol_panic`, `credit_timing`) are being **forward paper-traded** with no real money. Nothing here is evidence that a strategy beats SPY.
+**Honest status (2026-12-16):** across suites v3–v8 (189 backtested trials, plus 2 forward-only), **no strategy has passed out of sample** in any meaningful sense. `credit_timing` (v6) formally passed the timing rule, but by 0.002 Sharpe. Four near-misses (`dividend_increase`, `corr_timing`, `trend_vol_panic`, `credit_timing`) are being **forward paper-traded** with no real money. Nothing here is evidence that a strategy beats SPY.
 
 ## How strategies are evaluated
 
@@ -13,16 +13,16 @@ A living reference for every **active** strategy in the registry: what it is, ho
 | Holdout | 2018-01-02 → 2026-12-15, run **once** per suite by `alpha sweep`. |
 | Execution | Signal at close *t*, trade at close *t+1*, earn from *t+2*. Weights drift between rebalances. |
 | Costs | 5 bps one-way (stocks), 2 bps (SPY / sector ETFs); short borrow 50 bps/yr; leverage at T-bill + 100 bps; cash earns the 13-week T-bill. Sharpe is on excess return over T-bills. From v4: −30% delisting return when a held name's prices end early. |
-| Universe | v3 stock strategies ran on `sp500` (today's members, entered at "date added"; **survivorship-biased**). v4–v7 ran on `sp500_pit` (point-in-time membership since 1996, removed names included where free prices exist). The news strategies use `sp500_etfs` (`sp500_pit` plus SPY and the 11 sector ETFs). SPY and sector-ETF strategies have no survivorship bias. |
-| Pre-registration | From v4 on, rules, parameters and pass criteria are written down before coding ([v4](research/PREREGISTRATION_v4.md), [v5](research/PREREGISTRATION_v5.md), [v6](research/PREREGISTRATION_v6.md), [v7](research/PREREGISTRATION_v7.md), [news](research/PREREGISTRATION_news.md)). v3 was not pre-registered. Changes after results are "Deviations" and count as extra trials. |
+| Universe | v3 stock strategies ran on `sp500` (today's members, entered at "date added"; **survivorship-biased**). v4–v8 ran on `sp500_pit` (point-in-time membership since 1996, removed names included where free prices exist). The news strategies use `sp500_etfs` (`sp500_pit` plus SPY and the 11 sector ETFs). SPY and sector-ETF strategies have no survivorship bias. |
+| Pre-registration | From v4 on, rules, parameters and pass criteria are written down before coding ([v4](research/PREREGISTRATION_v4.md), [v5](research/PREREGISTRATION_v5.md), [v6](research/PREREGISTRATION_v6.md), [v7](research/PREREGISTRATION_v7.md), [v8](research/PREREGISTRATION_v8.md), [news](research/PREREGISTRATION_news.md)). v3 was not pre-registered. Changes after results are "Deviations" and count as extra trials. |
 | Pass criteria (v4+) | **Long-only stock:** holdout alpha vs `equal_weight`, Newey-West t ≥ 2.0, **and** Sharpe above SPY's. **SPY timing:** Sharpe above SPY's **and** max drawdown no worse than SPY's. **Market-neutral:** Sharpe ≥ 0.5 and PSR ≥ 0.95. A pass with development Deflated Sharpe < 0.5 is only "promising, not established". |
-| Multiple testing | 181 backtested trials (v3 156 + v4 13 + v5 7 + v6 4 + v7 1: `vol_reversal`, trial 182); the best development Sharpe expected from luck alone is **1.10**. `news_regime` (181) and `news_movers` (183) are forward-tested only, so 183 trials in all. |
+| Multiple testing | 189 backtested trials (v3 156 + v4 13 + v5 7 + v6 4 + v7 1: `vol_reversal`, trial 182 + v8 8: trials 184–191); the best development Sharpe expected from luck alone is **1.09**. `news_regime` (181) and `news_movers` (183) are forward-tested only, so 191 trials in all. |
 
 Benchmark on the holdout: SPY Sharpe 0.59, CAGR 12.9%, max drawdown −34%.
 
 ## Summary
 
-Dev / holdout numbers come from `results/alpha/suite_v{3,4,5,6,7}_main/configs/<label>/metrics.json`. The suite is in brackets; v3 stock numbers are on the biased `sp500` universe and marked †.
+Dev / holdout numbers come from `results/alpha/suite_v{3,4,5,6,7,8}_main/configs/<label>/metrics.json`. The suite is in brackets; v3 stock numbers are on the biased `sp500` universe and marked †.
 
 | Strategy | Category | Universe | Rebalance | Dev Sharpe | Holdout Sharpe | Holdout max DD | Status |
 |---|---|---|---|---:|---:|---:|---|
@@ -60,6 +60,10 @@ Dev / holdout numbers come from `results/alpha/suite_v{3,4,5,6,7}_main/configs/<
 | `volume_shock` | Long-only stock | sp500_pit | weekly | 0.42 [v5] | 0.33 | −43% | Failed (73× turnover) |
 | `payout_yield` | Long-only stock | sp500_pit | monthly | 1.07 [v6] | 0.50 | −49% | Failed (alpha t = 0.4); dev-to-holdout decay |
 | `sue_drift` | Long-only stock | sp500_pit | monthly | 1.00 [v6] | 0.44 | −38% | Failed (alpha t = −0.2); dev-to-holdout decay |
+| `size_lead_lag` | Long-only stock | sp500_pit | weekly | 0.61 [v8] | 0.56 | −31% | Failed (alpha vs equal weight t = 0.9); 84× turnover |
+| `momentum_state` | Long-only stock | sp500_pit | monthly | 0.47 [v8] | 0.48 | −37% | Failed (alpha t = 0.6); same as `momentum` |
+| `magic_formula` | Long-only stock | sp500_pit | monthly | 0.76 [v8] | 0.42 | −41% | Failed (alpha t = −0.3); dev-to-holdout decay |
+| `friday_drift` | Long-only stock | sp500_pit | on change (daily) | 0.40 [v8] | 0.35 | −33% | Failed (alpha t = −0.9); worse than the non-Friday control |
 
 **Market-neutral:** none active. Every long-short strategy had a holdout Sharpe below 0.30 and was archived. The `long_short=True` settings of `momentum`, `low_vol` and `ml_ranker` still exist as parameters (v3 holdout −0.14, −0.52, 0.22).
 
@@ -415,6 +419,40 @@ All of these face the survivorship test: on the holdout they must beat `equal_we
 - **Evidence:** Dev 1.00; holdout 0.44, max DD −38%, alpha t = −0.2. **FAIL.** The same short XBRL development window as `payout_yield`, and the same decay as `quality_value`.
 - **Status:** Failed; kept.
 
+### `size_lead_lag`
+- **What:** Buys a sector's smallest names after its biggest names have beaten SPY.
+- **How it trades:**
+  - Weekly (first session of each ISO week). Within each GICS sector, eligible names are split into thirds by 63-session median dollar volume, a size proxy. Removed members with no known sector are left out.
+  - Sector signal = the top third's equal-weight 5-session return minus SPY's.
+  - Holds the bottom third of the 2 sectors with the highest positive signal, all names at equal weight. With no positive sector, 100% SPY (about 4% of weeks).
+  - About 84× turnover a year; break-even cost 23 bps.
+- **Why it might work:** Large firms price industry news first and small firms in the same industry follow with a lag (Lo & MacKinlay 1990; Hou 2007).
+- **Evidence:** v8: dev 0.61 (alpha vs SPY 10.8%, t 2.5; max DD −60%); holdout 0.56 vs SPY 0.59, max DD −31%. Alpha vs equal weight t = 0.9, vs SPY 3.2% (t 0.7), so it **FAILS**. Not a near-miss (that needs alpha t ≥ 1.5). Full-period FF6 alpha 6.4% (t 2.1), the only v8 rule with a factor-adjusted alpha, but turnover makes it cost-sensitive: Sharpe 0.43 at 10 bps. Dev DSR 0.02.
+- **Status:** Failed; kept (holdout ≥ 0.30). Not to be tuned.
+
+### `momentum_state`
+- **What:** `momentum` after up markets, `equal_weight` after down markets.
+- **How it trades:** Monthly. If SPY's return over the last 504 sessions (24 months) is positive, hold the registered `momentum` book (12-1, top decile, equal weight); otherwise hold `equal_weight`. Until SPY has 504 sessions of history (early 2002), it holds `equal_weight`. Momentum was held in about 78% of months.
+- **Why it might work:** Momentum profits come almost entirely after up markets, and momentum crashes follow down markets (Cooper, Gutierrez & Hameed 2004; Daniel & Moskowitz 2016).
+- **Evidence:** v8: dev 0.47 (`momentum` 0.42); holdout 0.48 vs `momentum` 0.49 and SPY 0.59, max DD −37%. Alpha vs equal weight t = 0.6, so it **FAILS**. In the holdout it is almost identical to plain `momentum`.
+- **Status:** Failed; kept.
+
+### `magic_formula`
+- **What:** Greenblatt's "good companies at cheap prices", using earnings yield and return on assets.
+- **How it trades:** Monthly. Eligible names outside Financials and Utilities, with earnings yield > 0 and a ROA from the 10-K fundamentals. Rank each on earnings yield and on ROA, add the ranks, and hold the 30 lowest sums at equal weight (ties: higher earnings yield). The fundamentals start with XBRL in 2009, so the book effectively starts in 2010. About 3.5× turnover a year.
+- **Why it might work:** Cheap, profitable firms earn a premium (Greenblatt 2006; Novy-Marx 2013).
+- **Evidence:** v8: dev 0.76 (2010–2017 in practice; max DD −25%); holdout 0.42, max DD −41%. Alpha vs equal weight t = −0.3, vs SPY −1.8% (t −0.5), so it **FAILS**. The same decay as `quality_value` and `payout_yield`. Dev DSR 0.17.
+- **Status:** Failed; kept.
+
+### `friday_drift`
+- **What:** Post-earnings drift after good news released on a Friday.
+- **How it trades:**
+  - From `earnings_ear` (8-K item 2.02), take events whose event day d0 is a Friday and whose 3-day announcement return is ≥ +2%.
+  - Buy at the next close and hold for 60 sessions, 5% per name, at most 20 names (the most recent events first). The rest is in SPY. About 15 names on average; 15× turnover a year.
+- **Why it might work:** Investors pay less attention on Fridays, so the immediate reaction is weaker and the later drift stronger (DellaVigna & Pollet 2009).
+- **Evidence:** v8: dev 0.40; holdout 0.35 vs SPY 0.59, max DD −33%. Alpha vs equal weight t = −0.9, so it **FAILS**. The pre-registered control, the same rule on non-Friday events, did better (dev 0.39, holdout 0.46). The Friday effect did not show up.
+- **Status:** Failed; kept (holdout ≥ 0.30).
+
 ---
 
 ## Archived
@@ -435,6 +473,10 @@ Rule (FINDINGS [§8](research/FINDINGS.md#8-archive)): a strategy is archived if
 | `managed_momentum` | 0.14 | Vol-scaled long-short momentum; only about 0 in large caps |
 | `sector_trend` | 0.24 | Dev 0.74; same trend-filter decay as `trend_sma` |
 | `high_52w` | 0.28 | Dev 0.33; no edge |
+| `peer_momentum` (v8) | 0.29 | Dev 0.25; momentum in the 10 most correlated peers, own return excluded; no spillover |
+| `halloween` (v8) | 0.30 (0.298) | Dev 0.39; SPY November–April only, invested about half the time; just under the archive bar |
+| `opex_week` (v8) | −0.41 | Dev 0.21; SPY in option-expiration week only; alpha vs SPY −5.9% (t −2.1) |
+| `max_lottery` (v8) | −0.50 | Dev −0.14; long low-MAX, short high-MAX at 100/100; max DD −75% |
 
 ---
 

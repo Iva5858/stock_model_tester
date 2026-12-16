@@ -38,10 +38,11 @@ Twenty-four more ideas had their rules, parameters and pass criteria written dow
   - `corr_timing`: ties SPY's Sharpe with a smaller drawdown.
   - `trend_vol_panic`: a holdout-informed variant (its rule was written after the 2018+ holdout had been seen), so it counts as paper trading only.
   - `credit_timing` (v6): Sharpe 0.59 vs 0.59, max drawdown −22% vs −34%. It formally passes the timing rule, but by 0.002 Sharpe.
-- **181 backtested trials in total** (plus 2 forward-only news strategies). The luck bar for the best development Sharpe is 1.10.
+- **189 backtested trials in total** (plus 2 forward-only news strategies). The luck bar for the best development Sharpe is 1.09.
 - **v7, short-term trades in volatile stocks:** `vol_reversal` (buy sharp drops, 5-day hold) failed: holdout Sharpe 0.35, max drawdown −57%. `news_movers` adds a research-agent news filter and is forward-tested only. See [FINDINGS §10](docs/research/FINDINGS.md).
+- **v8, eight more published anomalies** (peer momentum, size lead-lag, Friday earnings drift, momentum after up markets, magic formula, MAX lottery, option-expiration week, Halloween): no pass and no near-miss. The best, `size_lead_lag`, had a holdout Sharpe of 0.56 vs SPY's 0.59 with alpha vs equal weight t = 0.9. Four were archived. See [FINDINGS §11](docs/research/FINDINGS.md).
 
-See [FINDINGS §6–9](docs/research/FINDINGS.md).
+See [FINDINGS §6–11](docs/research/FINDINGS.md).
 
 ### Single-stock forecasting (v1/v2)
 
