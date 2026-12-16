@@ -158,4 +158,8 @@ The same point-in-time rule as the v4 `fundamentals` provider: values from a 10-
 
 ## Deviations
 
-(none yet)
+- **196 (ambiguity resolutions, before any backtest):**
+  - "Available days" are FINRA file days (days with a published file, i.e. trading days in the data). The 5-day and 63-day windows count file days; within each, the mean is over the stock's valid days (total volume ≥ 10,000 shares, summed over FNSQ + FNYX). The 63-day mean needs ≥ 40 valid days; the 5-day mean needs ≥ 1.
+  - The value at session *t* is the score of the last file day strictly before *t* (the d+1 rule). It is dropped when that file day is more than 10 calendar days old (a data gap or the end of the cache).
+  - Symbols: FINRA's `BRK.B` / `BF/B` / `BRK B` map to the panel's `BRK-B` (`.`, `/` and spaces become `-`). Only tickers ever in `sp500_pit` are cached.
+  - Book: eligible members (`eligible`, SPY excluded) with a score; rebalance on the first session of each ISO week (`rebalance_mask("W")`); `quantile_weights(-score, long_short=True)` gives the 50/50 equal-weight bottom/top decile. It is empty when fewer than 50 names are valid, as for every decile book.
