@@ -25,6 +25,31 @@ _PANELS: dict = {}
 _PROVIDED: dict = {}
 _REFRESHED: dict = {}
 _NEVER_CACHE = {"news_brief"}      # files that change during the day (morning and afternoon briefs)
+# slow downloads of slow-moving data: refreshed at most weekly, tracked on disk across runs
+_REFRESH_DAYS = {"fundamentals": 7, "ml_scores_fund": 7, "sue": 7, "net_payout": 7, "insider_buys": 1}
+_STAMPS = Path("trading/state/provider_refresh.json")
+
+
+def _due_refresh(req: str, today: dt.date) -> bool:
+    import json
+    try:
+        last = json.loads(_STAMPS.read_text()).get(req)
+    except Exception:
+        last = None
+    if last is None:
+        return True
+    return (today - dt.date.fromisoformat(last)).days >= _REFRESH_DAYS.get(req, 1)
+
+
+def _stamp_refresh(req: str, today: dt.date) -> None:
+    import json
+    try:
+        d = json.loads(_STAMPS.read_text())
+    except Exception:
+        d = {}
+    d[req] = str(today)
+    _STAMPS.parent.mkdir(parents=True, exist_ok=True)
+    _STAMPS.write_text(json.dumps(d, indent=1, sort_keys=True))
 
 
 def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, start: str = "2000-01-01"):
@@ -50,7 +75,7 @@ def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, sta
         inputs = {"execution_lag": 1}
         for req in strat.requires:
             # event data (dividends, filings) is re-downloaded once per day, then shared
-            fresh = refresh and not _REFRESHED.get(f"{req}:{today}", False)
+            fresh = refresh and not _REFRESHED.get(f"{req}:{today}", False) and _due_refresh(req, today)
             pkey = (req, universe, str(today))
             if pkey not in _PROVIDED or req in _NEVER_CACHE:
                 try:
@@ -58,6 +83,8 @@ def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, sta
                 except TypeError:            # provider without a refresh option
                     _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1)
                 _REFRESHED[f"{req}:{today}"] = True
+                if fresh:
+                    _stamp_refresh(req, today)
             inputs[req] = _PROVIDED[pkey][0]
         if hasattr(strat, "live_snapshot"):       # intraday decisions (research briefs): own timestamp
             from trading.live.calendar import now_et
