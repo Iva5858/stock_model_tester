@@ -59,6 +59,22 @@ def test_production_yaml_loads():
     assert cfg.broker.mode == "paper"
 
 
+def test_every_account_config_loads():
+    """The scheduled accounts: each parses, names a registered strategy, is
+    paper-only, and owns its account name and simulator state file."""
+    from strategy.library import get_strategy
+    files = sorted((Path(__file__).parent.parent / "trading/deploy/accounts").glob("*.yaml"))
+    assert files
+    cfgs = [TradingConfig.load(f) for f in files]
+    for f, cfg in zip(files, cfgs):
+        get_strategy(cfg.strategy.name)
+        assert cfg.broker.mode == "paper", f.name
+    names = [c.account_name for c in cfgs]
+    assert len(set(names)) == len(names)
+    sims = [c.broker.sim_state_file for c in cfgs if c.broker.name == "sim"]
+    assert len(set(sims)) == len(sims)
+
+
 # ── simulated multi-day run ───────────────────────────────────────────────────
 class World:
     """Prices by day plus a strategy that always wants 50% A / 40% B (rebalances daily)."""
