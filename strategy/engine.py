@@ -16,6 +16,16 @@ Conventions (the ones that decide whether a backtest is honest)
   + fees). Shorts pay ``borrow_bps`` per year on their notional. Positive
   cash earns the T-bill rate; negative cash (leverage) pays T-bill plus
   ``financing_spread_bps``.
+* Missing prices: a gap inside a series is booked when the price returns
+  (``PricePanel.returns`` measures from the last valid close). When a
+  series *ends* more than ``delisting_grace`` sessions before the data
+  does, a held position takes ``delisting_return`` on the next session
+  (default -30%, Shumway 1997's average for performance delistings; this
+  is conservative for takeovers) and its value moves to cash. Ended
+  assets cannot be bought.
+* Retail realism: ``cash_yield_share`` scales the interest earned on idle
+  cash (1.0 = full T-bill); ``short_rebate=False`` stops short-sale
+  proceeds from earning interest, as at most retail brokers.
 * ``session="co"`` strategies hold positions only overnight (close to next
   open) and round-trip every day; turnover is then ``2 * sum|w|`` per day.
 
@@ -37,6 +47,10 @@ class EngineConfig:
     financing_spread_bps: float = 100.0
     execution_lag: int = 1
     periods_per_year: int = 252
+    delisting_return: float = -0.30
+    delisting_grace: int = 5
+    cash_yield_share: float = 1.0
+    short_rebate: bool = True
 
 
 @dataclass
@@ -79,7 +93,16 @@ def run_backtest(targets: pd.DataFrame, returns: pd.DataFrame, rf_daily: pd.Seri
     rf = (rf_daily.reindex(idx).ffill().fillna(0.0).to_numpy()
           if rf_daily is not None else np.zeros(len(idx)))
     R = returns.to_numpy(dtype=float)
-    R = np.where(np.isfinite(R), R, 0.0)
+    ok = np.isfinite(R)
+    n_rows = len(idx)
+    # first bar after a series' last valid return, if it ended early ("dead")
+    last_ok = np.where(ok.any(axis=0), n_rows - 1 - np.argmax(ok[::-1], axis=0), -1)
+    dead_from = np.where((last_ok >= 0) & (last_ok < n_rows - 1 - cfg.delisting_grace),
+                         last_ok + 1, n_rows + 1)
+    R = np.where(ok, R, 0.0)
+    for j in np.flatnonzero(dead_from < n_rows):
+        R[dead_from[j], j] = cfg.delisting_return
+    alive = np.arange(n_rows)[:, None] < dead_from[None, :]          # tradable on bar t
 
     # Execution lag: a target formed at t trades at the close of t + lag.
     # For "cc" that trade sits in row t + lag (the trade happens at that
@@ -103,6 +126,14 @@ def run_backtest(targets: pd.DataFrame, returns: pd.DataFrame, rf_daily: pd.Seri
     nexp = np.zeros(n)
     npos = np.zeros(n)
     w = np.zeros(m)
+
+    def cash_return(t, w):
+        cash = 1.0 - w.sum()
+        if cash < 0:
+            return cash * (rf[t] + fin_spread)
+        earning = cash if cfg.short_rebate else min(cash, max(0.0, 1.0 - float(np.maximum(w, 0).sum())))
+        return earning * rf[t] * cfg.cash_yield_share
+
     if risk is not None:
         if session != "cc":
             raise ValueError("risk overlay is only supported for close-to-close strategies")
@@ -117,10 +148,9 @@ def run_backtest(targets: pd.DataFrame, returns: pd.DataFrame, rf_daily: pd.Seri
         # Positions opened at the close of d-1, closed at the open of d:
         # no drift, a full round trip every day.
         for t in range(n):
-            w = T[t]
-            cash = 1.0 - w.sum()
+            w = np.where(alive[t], T[t], 0.0)
             asset = float(w @ R[t])
-            cash_ret = cash * (rf[t] if cash >= 0 else rf[t] + fin_spread)
+            cash_ret = cash_return(t, w)
             borrow = borrow_daily * float(np.abs(np.minimum(w, 0)).sum())
             tr = 2.0 * float(np.abs(w).sum())
             c = tr * cost_rate + borrow
@@ -129,36 +159,36 @@ def run_backtest(targets: pd.DataFrame, returns: pd.DataFrame, rf_daily: pd.Seri
             turn[t], costs[t] = tr, c
             gexp[t], nexp[t], npos[t] = np.abs(w).sum(), w.sum(), (np.abs(w) > 1e-12).sum()
     elif session == "cc":
+        last_T = np.zeros(m)          # the strategy's most recent target
         for t in range(n):
             # 1) earn today's return on the book held from yesterday's close
-            cash = 1.0 - w.sum()
             asset = float(w @ R[t])
-            cash_ret = cash * (rf[t] if cash >= 0 else rf[t] + fin_spread)
+            cash_ret = cash_return(t, w)
             borrow = borrow_daily * float(np.abs(np.minimum(w, 0)).sum())
             port = asset + cash_ret
             gexp[t], nexp[t], npos[t] = np.abs(w).sum(), w.sum(), (np.abs(w) > 1e-12).sum()
-            # 2) drift weights to today's close
+            # 2) drift weights to today's close; delisted names turn into cash
             denom = 1.0 + port
             if denom > 0:
                 w = w * (1.0 + R[t]) / denom
-            # 3) risk overlay judges today's close; its exits trade after the lag
-            if risk is not None:
-                eq_close = equity * (1.0 + port - borrow)
-                act = risk.on_close(idx[t], pd.Series(P[t], index=cols), pd.Series(w, index=cols), eq_close)
-                if act["exit"] or act["liquidate"]:
-                    slot = pending.setdefault(t + cfg.execution_lag, {"exit": set(), "liquidate": False})
-                    slot["exit"].update(act["exit"])
-                    slot["liquidate"] |= act["liquidate"]
-            # 4) trade to target at today's close
+            w = np.where(alive[t], w, 0.0)
+            # 3) trade to target at today's close. The risk filter only knows
+            #    closes up to yesterday: live, this order is sent before the close.
             tr = 0.0
             forced = pending.pop(t, None)
+            if is_trade[t]:
+                last_T = T[t].copy()
             if is_trade[t] or forced is not None:
-                new = T[t].copy() if is_trade[t] else w.copy()
+                if is_trade[t] or (forced is not None and forced["resync"]):
+                    new = last_T.copy()
+                else:
+                    new = w.copy()
                 if forced is not None:
                     if forced["liquidate"]:
                         new[:] = 0.0
                     for name in forced["exit"]:
                         new[cols.get_loc(name)] = 0.0
+                new = np.where(alive[t], new, 0.0)
                 if risk is not None:
                     before = pd.Series(w, index=cols)
                     new = risk.filter_target(idx[t], pd.Series(new, index=cols), before).reindex(cols).to_numpy()
@@ -170,6 +200,15 @@ def run_backtest(targets: pd.DataFrame, returns: pd.DataFrame, rf_daily: pd.Seri
             net[t] = port - c
             turn[t], costs[t] = tr, c
             equity *= 1.0 + net[t]
+            # 4) the risk overlay judges today's close; what it decides trades after the lag
+            if risk is not None:
+                act = risk.on_close(idx[t], pd.Series(P[t], index=cols), pd.Series(w, index=cols), equity)
+                if act["exit"] or act["liquidate"] or act.get("resync"):
+                    slot = pending.setdefault(t + cfg.execution_lag,
+                                              {"exit": set(), "liquidate": False, "resync": False})
+                    slot["exit"].update(act["exit"])
+                    slot["liquidate"] |= act["liquidate"]
+                    slot["resync"] |= bool(act.get("resync"))
     else:
         raise ValueError(f"Unknown session '{session}'")
 

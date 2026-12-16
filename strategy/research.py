@@ -204,7 +204,7 @@ class SuiteRunner:
             strat_cls = get_strategy(spec.strategy)
             results[spec.label] = {
                 "strategy": spec.strategy, "universe": spec.universe, "params": spec.params,
-                "category": spec.category, "reference": spec.reference,
+                "category": spec.category, "is_reference": spec.reference,
                 "description": strat_cls.description, "reference": strat_cls.reference,
                 "cost_bps": c.cost_bps.get(spec.universe), "summary": summ,
                 "cost_curve": cost_curve, "attribution": attribution, "diagnostics": diag,

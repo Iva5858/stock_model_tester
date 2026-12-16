@@ -61,7 +61,12 @@ class PricePanel:
         """Per-bar returns. kind: 'cc' close-to-close, 'co' overnight
         (close t-1 to open t), 'oc' intraday (open t to close t)."""
         if kind == "cc":
-            return self.close.pct_change(fill_method=None)
+            # A gap inside a series is booked when the price returns (from the
+            # last valid close); before the first / after the last valid close
+            # the return stays NaN, which the engine reads as "not trading" /
+            # "ended".
+            inside = self.close.ffill().notna() & self.close.bfill().notna()
+            return self.close.ffill().pct_change(fill_method=None).where(inside)
         if kind == "co":
             return self.open / self.close.shift(1) - 1.0
         if kind == "oc":
@@ -244,7 +249,10 @@ def clean_prices(frames: dict[str, pd.DataFrame], max_abs_ret: float = 0.75) -> 
     """
     close = frames["close"].where(frames["close"] > 0)
     r = close.pct_change(fill_method=None)
-    spike = (r.abs() > max_abs_ret) & (r.shift(-1).abs() > max_abs_ret * 0.5) & (np.sign(r) != np.sign(r.shift(-1)))
+    # A bad print jumps and then comes (almost) all the way back the next day.
+    # A real crash followed by a partial bounce (-80% then +40%) is kept.
+    round_trip = close.shift(-1) / close.shift(1)
+    spike = (r.abs() > max_abs_ret) & (round_trip > 0.8) & (round_trip < 1.25)
     out = {}
     for f, df in frames.items():
         df = df.where(~spike)

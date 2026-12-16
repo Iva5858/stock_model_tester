@@ -82,7 +82,7 @@ def test_daily_loss_halt_blocks_increases_only():
     rm = RiskManager(RiskLimits(daily_loss_limit=0.05, portfolio_drawdown_limit=None, max_position_weight=1.0))
     rm.on_close("2021-01-04", pd.Series(dtype=float), pd.Series(dtype=float), 1.0)
     rm.on_close("2021-01-05", pd.Series(dtype=float), pd.Series(dtype=float), 0.93)
-    rm.on_close("2021-01-06", pd.Series(dtype=float), pd.Series(dtype=float), 0.93)
+    # the trade submitted on the next session (before its close) is restricted
     cur = pd.Series({"A": 0.3, "B": 0.3})
     t = rm.filter_target("2021-01-06", pd.Series({"A": 0.6, "B": 0.1}), cur)
     assert t["A"] == pytest.approx(0.3) and t["B"] == pytest.approx(0.1)
@@ -109,3 +109,72 @@ def test_disabled_overlay_matches_plain_engine():
 def test_unknown_limit_rejected():
     with pytest.raises(ValueError):
         RiskLimits.from_dict({"stop_los": 0.1})
+
+
+def test_overlay_never_trades_on_the_close_it_judges():
+    a = [100, 100, 100, 60, 60, 60, 60]
+    px, rets = _path(a)
+    tg = _hold_a(px, 1.0)
+    tg.iloc[2] = [1.0, 0.0]          # strategy rebalances on the crash bar (trades at bar 3)
+    rm = RiskManager(RiskLimits(stop_loss=None, portfolio_drawdown_limit=0.2, breaker_cooldown=50,
+                                daily_loss_limit=None, max_position_weight=1.0))
+    out = run_backtest(tg, rets, None, EngineConfig(cost_bps=0), risk=rm, prices=px)
+    assert out.gross_exposure.iloc[4] > 0.9      # still held through the next session
+    assert out.gross_exposure.iloc[5] == 0       # liquidated at close of bar 4 (lag 1)
+
+
+def test_breaker_reset_resyncs_rarely_rebalanced_strategy():
+    a = [100, 100, 70, 70, 70, 70, 70, 70, 70, 70, 70]
+    px, rets = _path(a)
+    tg = _hold_a(px, 1.0)            # buy-and-hold: one target row only
+    rm = RiskManager(RiskLimits(stop_loss=None, portfolio_drawdown_limit=0.2, breaker_cooldown=2,
+                                daily_loss_limit=None, max_position_weight=1.0))
+    out = run_backtest(tg, rets, None, EngineConfig(cost_bps=0), risk=rm, prices=px)
+    assert (out.gross_exposure.iloc[4:6] == 0).all()
+    assert out.gross_exposure.iloc[-1] > 0.9, "never re-entered after the breaker reset"
+
+
+def test_same_date_twice_is_ignored_and_flows_are_not_losses():
+    rm = RiskManager(RiskLimits(portfolio_drawdown_limit=0.2, daily_loss_limit=0.05))
+    e = pd.Series(dtype=float)
+    rm.on_close("2021-01-04", e, e, 100.0)
+    assert rm.on_close("2021-01-04", e, e, 50.0) == {"exit": [], "liquidate": False, "resync": False}
+    act = rm.on_close("2021-01-05", e, e, 60.0, flow=-40.0)     # withdrew 40, market flat
+    assert not act["liquidate"] and rm.events == []
+
+
+def test_split_adjusts_entry():
+    rm = RiskManager(RiskLimits(stop_loss=0.15))
+    rm.on_close("2021-01-04", pd.Series({"A": 100.0}), pd.Series({"A": 0.0}), 1.0)
+    rm.on_fill(pd.Series({"A": 100.0}), pd.Series({"A": 0.0}), pd.Series({"A": 0.1}))
+    rm.adjust_for_split("A", 2.0)
+    act = rm.on_close("2021-01-05", pd.Series({"A": 51.0}), pd.Series({"A": 0.1}), 1.0)
+    assert act["exit"] == []
+
+
+def test_gap_is_booked_and_delisting_costs_money():
+    idx = pd.bdate_range("2021-01-04", periods=20)
+    close = pd.DataFrame({"A": [100.0, 100.0, np.nan, 50.0] + [50.0] * 16,
+                          "D": [100.0] * 6 + [np.nan] * 14}, index=idx)
+    inside = close.ffill().notna() & close.bfill().notna()
+    rets = close.ffill().pct_change(fill_method=None).where(inside)
+    assert rets["A"].iloc[3] == pytest.approx(-0.5)          # gap move booked
+    tg = pd.DataFrame(np.nan, index=idx, columns=close.columns)
+    tg.iloc[0] = [0.0, 0.5]
+    tg.iloc[10] = [0.0, 0.5]                                 # tries to buy the dead name
+    out = run_backtest(tg, rets, None, EngineConfig(cost_bps=0, delisting_return=-0.3))
+    assert out.returns.iloc[6] == pytest.approx(-0.15)        # 50% weight x -30%
+    assert (out.gross_exposure.iloc[7:] == 0).all()
+
+
+def test_retail_cash_assumptions():
+    idx = pd.bdate_range("2021-01-04", periods=5)
+    rets = pd.DataFrame({"A": [0.0] * 5, "B": [0.0] * 5}, index=idx)
+    rf = pd.Series(0.0002, index=idx)
+    tg = pd.DataFrame(np.nan, index=idx, columns=rets.columns)
+    tg.iloc[0] = [0.5, -0.5]
+    full = run_backtest(tg, rets, rf, EngineConfig(cost_bps=0, borrow_bps=0))
+    retail = run_backtest(tg, rets, rf, EngineConfig(cost_bps=0, borrow_bps=0, short_rebate=False,
+                                                     cash_yield_share=0.0))
+    assert full.returns.iloc[-1] == pytest.approx(1.0 * 0.0002)
+    assert retail.returns.iloc[-1] == 0.0

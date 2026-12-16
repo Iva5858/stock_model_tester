@@ -13,6 +13,18 @@ Timing contract (identical in backtest and live)
   Live, that is a market-on-close order on the next session.
 * ``filter_target`` is applied to every target before it is traded:
   cooldowns, circuit breaker, daily-loss halt, position and exposure caps.
+  It only ever uses state set by *earlier* closes: a trade at the close of
+  *t* is submitted before that close is known (live, a market-on-close
+  order goes in around 15:50), so the backtest calls ``filter_target``
+  before ``on_close`` on the same bar.
+* When the circuit breaker resets or a stop cooldown expires, ``on_close``
+  returns ``resync=True`` so the caller trades back to the strategy's
+  latest target (strategies that emit targets rarely would otherwise sit
+  in cash forever).
+* ``on_close`` is idempotent per date (a second call for the same session
+  is ignored), takes ``flow`` (deposits minus withdrawals) so cash flows
+  are not mistaken for gains or losses, and ``adjust_for_split`` rescales
+  stored entry prices when live prices are not split-adjusted.
 * ``on_fill`` records entry prices after a trade, for the stops.
 
 Live trading additionally places wide broker-side stop orders
@@ -93,6 +105,7 @@ class _Position:
 @dataclass
 class RiskState:
     bar: int = -1
+    last_date: str | None = None
     equity_peak: float | None = None
     last_equity: float | None = None
     breaker_until: int = -1
@@ -126,19 +139,44 @@ class RiskManager:
         return self.state.bar <= self.state.breaker_until
 
     # ── daily check on closing prices ─────────────────────────────────────
-    def on_close(self, date, prices: pd.Series, weights: pd.Series, equity: float) -> dict:
+    def adjust_for_split(self, name: str, ratio: float) -> None:
+        """A ``ratio``-for-1 split: divide stored entry/extreme prices by it."""
+        pos = self.state.positions.get(name)
+        if pos is not None and ratio > 0:
+            pos["entry"] /= ratio
+            pos["extreme"] /= ratio
+
+    def on_close(self, date, prices: pd.Series, weights: pd.Series, equity: float,
+                 flow: float = 0.0) -> dict:
         """Judge stops and portfolio limits on today's closes.
 
-        Returns an action dict: ``{"exit": [names], "liquidate": bool}``.
-        The caller executes it with its usual execution lag.
+        Returns an action dict: ``{"exit": [names], "liquidate": bool,
+        "resync": bool}``. The caller executes it with its usual execution lag.
+        ``flow`` is net external cash added to the account since the last
+        call (already included in ``equity``).
         """
         L, S = self.limits, self.state
+        action = {"exit": [], "liquidate": False, "resync": False}
+        day = str(pd.Timestamp(date).date())
+        if S.last_date == day:
+            return action                      # already processed this session
+        S.last_date = day
         S.bar += 1
-        action = {"exit": [], "liquidate": False}
+        if flow:
+            if S.equity_peak is not None:
+                S.equity_peak += flow
+            if S.last_equity is not None:
+                S.last_equity += flow
+
+        for name, until in list(S.cooldown_until.items()):
+            if S.bar > until:
+                del S.cooldown_until[name]
+                action["resync"] = True
 
         # Circuit breaker: reset after cooldown, with a fresh equity peak.
         if S.breaker_until >= 0 and S.bar == S.breaker_until + 1:
             S.equity_peak = equity
+            action["resync"] = True
             self._log(date, "breaker_reset", None, f"resuming at equity {equity:.4f}")
         if S.equity_peak is None or equity > S.equity_peak:
             S.equity_peak = equity
@@ -153,7 +191,7 @@ class RiskManager:
         if L.daily_loss_limit is not None and S.last_equity:
             day = equity / S.last_equity - 1
             if day <= -L.daily_loss_limit:
-                S.halt_increases_on = S.bar + 1
+                S.halt_increases_on = S.bar      # blocks the trade submitted next session
                 self._log(date, "daily_loss_halt", None, f"day return {day:.1%}; no increases next session")
         S.last_equity = equity
 

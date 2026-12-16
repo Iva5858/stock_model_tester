@@ -22,6 +22,9 @@ def risk_parity_blend(returns: dict[str, pd.Series], window: int = 252,
     month = pd.Series(df.index.month + 100 * df.index.year, index=df.index)
     first = month != month.shift(1)
     w = w.where(first).ffill().shift(1)          # decided at month start, used from next day
+    # a component with no return yet (or any more) drops out; the rest are renormalised
+    w = w.where(df.notna())
+    w = w.div(w.sum(axis=1), axis=0)
     blended = (w * df).sum(axis=1, min_count=1)
     have = w.notna().any(axis=1)
     return blended[have], w[have]
