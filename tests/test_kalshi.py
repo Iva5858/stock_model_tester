@@ -321,6 +321,31 @@ def test_kalshi_fed_provider_offline(monkeypatch):
     assert diag["kalshi_fed_first_usable_year"] == 2026.0
 
 
+def test_load_candles_resumes_from_checkpoint(tmp_path, monkeypatch):
+    markets = parse_markets([NEW_MARKET, dict(NEW_MARKET, ticker="KXFED-26DEC-T5.00"),
+                             dict(NEW_MARKET, ticker="KXFED-26DEC-T4.75")], "KXFED", "live")
+    fetched = []
+
+    def fake_fetch(m, now):
+        fetched.append(m["ticker"])
+        if len(fetched) == 3:
+            raise KeyboardInterrupt                  # interrupted after two markets
+        return parse_candles(LIVE_CANDLES, m["ticker"])
+
+    monkeypatch.setattr(kalshi, "_fetch_candles", fake_fetch)
+    with pytest.raises(KeyboardInterrupt):
+        kalshi.load_candles("KXFED", cache_dir=tmp_path, markets=markets, checkpoint_every=1)
+    assert (tmp_path / "candles_KXFED.partial.parquet").exists()
+    fetched.clear()
+    monkeypatch.setattr(kalshi, "_fetch_candles", lambda m, now: (fetched.append(m["ticker"]),
+                                                                  parse_candles(LIVE_CANDLES, m["ticker"]))[1])
+    df = kalshi.load_candles("KXFED", cache_dir=tmp_path, markets=markets)
+    assert fetched == ["KXFED-26DEC-T4.75"]          # only the market not yet saved
+    assert df.ticker.nunique() == 3
+    assert not (tmp_path / "candles_KXFED.partial.parquet").exists()
+    assert kalshi.load_candles("KXFED", cache_dir=tmp_path).equals(df)   # cached, no fetch
+
+
 def test_loader_registered():
     from data import get_loader_class
     assert get_loader_class("kalshi") is kalshi.KalshiLoader

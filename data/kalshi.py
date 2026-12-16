@@ -28,7 +28,8 @@ under today's ``KX`` series (``KXFED``).
 Caching: parquet under ``data/cache/kalshi/`` (ignored by git), one file per
 series for markets and one for candles. A refresh re-downloads market lists
 and the candles of markets that were not finalized in the cache; finalized
-markets never change and are not fetched again.
+markets never change and are not fetched again. Long candle downloads save
+progress to ``candles_<series>.partial.parquet`` and resume from it.
 
 Network: the generic User-Agent from ``_http.py``, at most ``MAX_RPS``
 requests a second (Kalshi documents about 20 a second for the lowest
@@ -312,32 +313,39 @@ def _fetch_candles(m: pd.Series, now: pd.Timestamp) -> pd.DataFrame:
 
 
 def load_candles(series: str, refresh: bool = False, cache_dir: Path | str = CACHE_DIR,
-                 markets: pd.DataFrame | None = None) -> pd.DataFrame:
+                 markets: pd.DataFrame | None = None, checkpoint_every: int = 1000) -> pd.DataFrame:
     """Daily candles of every market of ``series``. Finalized markets already
-    in the cache are never fetched again; others are re-fetched on refresh."""
+    in the cache are never fetched again; others are re-fetched on refresh.
+    Progress is saved every ``checkpoint_every`` markets to a ``.partial``
+    file, which an interrupted download resumes from."""
     path = Path(cache_dir) / f"candles_{series}.parquet"
-    cached = pd.read_parquet(path) if path.exists() else None
-    if cached is not None and not refresh:
-        return cached
+    partial = path.with_suffix(".partial.parquet")
+    if path.exists() and not refresh and not partial.exists():
+        return pd.read_parquet(path)
     if markets is None:
         markets = load_markets(series, refresh=refresh, cache_dir=cache_dir)
+    final = set(markets.loc[markets["status"].isin(["finalized", "settled"]), "ticker"])
     done: set[str] = set()
     keep = []
-    if cached is not None:
-        final = set(markets.loc[markets["status"].isin(["finalized", "settled"]), "ticker"])
-        done = set(cached["ticker"]) & final
-        keep.append(cached[cached["ticker"].isin(done)])
+    for f in (path, partial):
+        if f.exists():
+            prev = pd.read_parquet(f)
+            ok = (set(prev["ticker"]) & final) - done
+            keep.append(prev[prev["ticker"].isin(ok)])
+            done |= ok
     todo = markets[~markets["ticker"].isin(done)]
     now = pd.Timestamp.now(tz="UTC")
+    path.parent.mkdir(parents=True, exist_ok=True)
     logger.info("Kalshi %s: fetching candles for %d markets", series, len(todo))
     for i, (_, m) in enumerate(todo.iterrows(), 1):
         keep.append(_fetch_candles(m, now))
-        if i % 500 == 0:
+        if i % checkpoint_every == 0:
+            pd.concat(keep, ignore_index=True).to_parquet(partial)
             logger.info("Kalshi %s: %d/%d markets", series, i, len(todo))
     df = pd.concat(keep, ignore_index=True) if keep else parse_candles({}, "")
     df = df.sort_values(["ticker", "end_ts"]).reset_index(drop=True)
-    path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(path)
+    partial.unlink(missing_ok=True)
     return df
 
 
