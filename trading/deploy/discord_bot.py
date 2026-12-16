@@ -163,14 +163,20 @@ def run_bot(accounts_dir: Path) -> None:
             if guild_id:
                 guild = discord.Object(id=guild_id)
                 self.tree.copy_global_to(guild=guild)
-                await self.tree.sync(guild=guild)
+                synced = await self.tree.sync(guild=guild)
+                log.info("slash commands registered in server %s: %s", guild_id, [c.name for c in synced])
             else:
-                await self.tree.sync()
+                synced = await self.tree.sync()
+                log.info("slash commands registered globally (can take up to an hour to appear): %s",
+                         [c.name for c in synced])
 
     client = Jordan()
 
     async def answer(interaction: discord.Interaction, make_text) -> None:
-        if not allowed(interaction.user.id, interaction.channel_id, owner, channel_id):
+        ok = allowed(interaction.user.id, interaction.channel_id, owner, channel_id)
+        log.info("/%s from user %s in channel %s: %s", interaction.command.name if interaction.command else "?",
+                 interaction.user.id, interaction.channel_id, "answering" if ok else "refused (not the owner)")
+        if not ok:
             await interaction.response.send_message("Sorry, I only answer my owner here.", ephemeral=True)
             return
         await interaction.response.defer(thinking=True)
@@ -192,6 +198,7 @@ def run_bot(accounts_dir: Path) -> None:
 
     @client.event
     async def on_ready():
-        log.info("Discord bot connected as %s (commands: /strategies, /status)", client.user)
+        log.info("Discord bot connected as %s; servers: %s", client.user,
+                 [f"{g.name} ({g.id})" for g in client.guilds])
 
     client.run(token, log_handler=None)
