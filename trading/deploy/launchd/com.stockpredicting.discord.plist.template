@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.stockpredicting.discord</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__REPO__/.venv/bin/python</string>
+    <string>-m</string><string>trading.deploy.main</string>
+    <string>discord-bot</string>
+  </array>
+  <key>WorkingDirectory</key><string>__REPO__</string>
+  <!-- long-running: answers /strategies and /status. Restarted if it crashes; a clean exit
+       (no DISCORD_BOT_TOKEN in .secrets.env) leaves it off. -->
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>60</integer>
+  <key>StandardOutPath</key><string>__REPO__/trading/state/discord.out.log</string>
+  <key>StandardErrorPath</key><string>__REPO__/trading/state/discord.err.log</string>
+  <key>ProcessType</key><string>Background</string>
+</dict>
+</plist>

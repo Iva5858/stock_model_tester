@@ -31,17 +31,18 @@ GitHub Actions is not used (no free minutes left), so CI runs on this machine be
 - Runtime data is shared through symlinks into the development checkout: `.venv`, the price cache, `trading/state/`, `data/research/` and `.secrets.env`.
 - Each deploy is appended to `trading/state/deploys.log`.
 
-Three launchd jobs:
+Four launchd jobs:
 
 | Job | Every | Does |
 |---|---|---|
 | `com.stockpredicting.trader` | 5 min | every account in `trading/deploy/accounts/`: pre-open, pre-close, post-close when due |
 | `com.stockpredicting.research` | 10 min | the morning (05:45 ET) and midday (13:45 ET) research briefs |
+| `com.stockpredicting.discord` | always on | Jordan answers `/strategies` and `/status` in Discord (off until `DISCORD_BOT_TOKEN` is set) |
 | `com.stockpredicting.awake` | Mon–Fri 05:35 | `caffeinate -i -s` for 11h15m (until about 16:50), so the Mac stays awake through the trading day |
 
 **Where each connection lives:**
 - Alpaca: API keys in `trading/deploy/.secrets.env`.
-- Discord (Jordan): a webhook URL in the same file.
+- Discord (Jordan): a webhook URL in the same file for posts, and a bot token plus your user id for the `/strategies` and `/status` commands.
 - The research agent: this Mac's `claude` login.
 
 All three are outbound calls from this machine. GitHub only stores code.
