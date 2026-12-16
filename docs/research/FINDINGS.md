@@ -257,6 +257,27 @@ It goes to simulated paper trading (`rd_intensity_sim`), not to money. The econo
 
 **Running total:** 205 backtested trials across v3–v9 (v9 is trials 192–207), plus 2 forward-only (`news_regime`, `news_movers`): 207 in all. The luck bar for the best development Sharpe is now **1.13**. One pre-registered pass (`rd_intensity`), labelled fragile for the reasons above.
 
+## 13. A stricter pass standard, and a retest of everything before it
+
+From suite v11, a strategy passes on the nine-check robustness scorecard, not on one holdout number ([PASS_STANDARD.md](PASS_STANDARD.md), pre-registered before the numbers below were computed). **WINNER** needs the pre-registered rule plus every check against a known way a backtest misleads us: development, rolling consistency, best year, last 3 years, COVID crash and costs. Factor alpha or deflated Sharpe may fail, but not both. **PROMISING** needs the rule, costs and 7 of 9.
+
+**Retest.**
+- The 19 v3 strategies had run on a survivorship-biased universe, so they were re-run once on `sp500_pit` ([RESULTS_retest_v3.md](RESULTS_retest_v3.md)). Every one still fails its rule. Only `sector_momentum` beats SPY's Sharpe (0.66 vs 0.59), with alpha t = 1.5.
+- Rescoring all 68 strategies from the v3 retest and v4–v9 ([SCORECARD.md](SCORECARD.md)): **no WINNER; two PROMISING** (`rd_intensity`, which fails the best-year and luck checks; `trend_vol_panic`, which fails factors and luck; v4, holdout-informed).
+- **Nothing the old rule rejected is rescued.** The new standard is stricter, never looser. One earlier formal pass drops out: `credit_timing` scores 6/9, because without the COVID crash it no longer beats SPY. Both tiers require the old rule, so the check that matters is the other eight. The best strategy that failed the old rule, `panic_buyer`, passes 5 of the other 8 (most fail 6 or more), short of the 7 that PROMISING needs. The single-number rule did not wrongly reject anything good.
+
+**Does the scorecard pick better than one number?** Pre-registered test:
+- Choose strategies using **development data only**: (a) dev Sharpe ≥ SPY's (the old way), or (b) at least 5 of 6 dev-only checks (dev Sharpe, rolling consistency, best year, last 3 dev years, ex-2008 crash, deflated Sharpe).
+- Then score each chosen strategy on the 2018+ holdout.
+
+| Rule | Chosen | Beat SPY in holdout | Mean holdout Sharpe vs SPY |
+|---|---:|---:|---:|
+| Dev Sharpe ≥ SPY's | 36 | 17% | −0.14 |
+| Dev scorecard ≥ 5/6 | 7 | 29% | −0.15 |
+| Rejected by the dev scorecard | 61 | 8% | −0.36 |
+
+The rank correlation with the holdout result is 0.61 for the dev score, against 0.53 for dev Sharpe alone. So, as pre-registered, the scorecard picks better on both measures. Its picks still did not beat SPY on average; its two "hits" (`credit_timing`, `cash_profitability`) only tied it. The scorecard is good at rejecting losers, not at finding winners: 8% of the strategies it rejected beat SPY, against 29% of those it chose. With 68 strategies this is evidence, not proof. It supports making the standard stricter, and it supports the plan of judging any survivor on forward paper trading.
+
 ## References
 
 Avellaneda & Lee (2010); Bailey & López de Prado (2012, 2014); Barroso & Santa-Clara (2015); Blitz, Huij & Martens (2011); Faber (2007); Frazzini & Pedersen (2014); George & Hwang (2004); Goyal & Welch (2008); Gu, Kelly & Xiu (2020); Jegadeesh & Titman (1993); McLean & Pontiff (2016); Moreira & Muir (2017); Moskowitz, Ooi & Pedersen (2012); Politis & Romano (1994). Full citations sit next to each strategy in `python run.py alpha list` and in RESULTS.md.
