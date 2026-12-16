@@ -228,5 +228,17 @@ def test_cancel_is_scoped_to_the_account(tmp_path):
     assert b.cancel_all(prefix="mine") == 1 and len(b.open_orders()) == 1
 
 
+def test_trader_never_cancels_an_account_with_a_longer_name(setup):
+    """Account 't' must not cancel orders of account 't2' (shared prefix)."""
+    w, cfg, broker, make, day, tmp = setup
+    broker.st["orders"] = [{"id": "x", "symbol": "B", "side": "buy", "qty": 1, "status": "open",
+                            "tag": "t2-c0304-120000", "tif": "cls"}]
+    broker._save()
+    w.i = 1
+    broker.clock = dt.datetime.combine(w.days[1].date(), dt.time(15, 20))
+    assert make().pre_close()["status"] == "submitted"
+    assert any(o["tag"] == "t2-c0304-120000" for o in broker.open_orders())
+
+
 def test_alpaca_symbol_mapping():
     assert AlpacaBroker._to_alpaca("BRK-B") == "BRK.B" and AlpacaBroker._from_alpaca("BF.B") == "BF-B"

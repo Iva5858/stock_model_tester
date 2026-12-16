@@ -145,6 +145,7 @@ class Trader:
         ses = self.broker.session()
         today = ses.now_et.date()
         acct_name = self.cfg.account_name
+        scope = f"{acct_name}-"          # every order tag is '<account>-...': 'foo' never matches 'foo2-'
         phase = f"pre-{kind}"
         key = f"last_pre_{kind}"
         tif = "opg" if kind == "open" else "cls"
@@ -181,7 +182,7 @@ class Trader:
             return stop("account blocked by broker", "alert")
 
         # the simulator fills this morning's market-on-open orders before the close phase
-        if kind == "close" and hasattr(self.broker, "settle_open") and self.broker.has_open("opg", acct_name):
+        if kind == "close" and hasattr(self.broker, "settle_open") and self.broker.has_open("opg", scope):
             opens = self.opens_fn() if self.opens_fn else None
             if opens is not None and len(opens):
                 rejected = self.broker.settle_open(opens)
@@ -306,9 +307,9 @@ class Trader:
             cutoff = self.cfg.checks.pre_open_cutoff_min if kind == "open" else self.cfg.checks.pre_close_cutoff_min
             if ref is None or (ref - ses2.now_et).total_seconds() / 60 < cutoff:
                 return stop(f"too late for {auction} after computing the signal", "alert")
-        cancelled = self.broker.cancel_all(prefix=acct_name)   # only this account's orders and stops
+        cancelled = self.broker.cancel_all(prefix=scope)       # only this account's orders and stops
         for _ in range(30):                                      # cancellation is asynchronous
-            if not self.broker.open_orders(prefix=acct_name):
+            if not self.broker.open_orders(prefix=scope):
                 break
             time.sleep(1)
         else:
