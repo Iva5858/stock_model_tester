@@ -336,7 +336,7 @@ class Trader:
                        + "; ".join(f"{e['symbol']}: {e['error']}" for e in errors[:5]))
         return {"status": "submitted", "results": results, **record}
 
-    # ── phase 2 ────────────────────────────────────────────────────────────
+    # ── post-close ─────────────────────────────────────────────────────────
     def post_close(self, closes: pd.Series | None = None, force_time: bool = False) -> dict:
         ses = self.broker.session()
         today = ses.now_et.date()

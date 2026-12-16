@@ -1,7 +1,7 @@
 # Local simulated account: the LLM news-research strategy (news_regime), pre-registered in
 # docs/research/PREREGISTRATION_news.md. Trades at the open (morning brief) and the close
 # (afternoon brief); retires itself permanently on a 5% loss or a 10% drawdown. PAPER ONLY.
-# Generated from production.yaml defaults; edit freely. PAPER ONLY.
+# Based on the production.yaml template; edit freely. PAPER ONLY.
 account_name: news_regime_sim
 broker:
   name: sim
@@ -42,7 +42,7 @@ risk:
 orders:
   whole_shares: true
   min_order_notional: 25
-  max_order_notional: 55000   # just above the $50k sleeve: SPY timing needs single orders of $25-50k
+  max_order_notional: 55000   # just above the $50k sleeve: a large SPY position needs single orders of $25-50k
   max_turnover: 2.05
   min_weight_change: 0.005
   allow_short: false

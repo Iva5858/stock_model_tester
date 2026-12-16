@@ -121,36 +121,30 @@ def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, sta
     return target_fn
 
 
-def make_closes_fn(symbols_fn, today: dt.date):
-    """Today's official closes for the symbols we hold (after the close)."""
-    def closes_fn() -> pd.Series:
+def _make_price_fn(symbols_fn, today: dt.date, field: str, label: str):
+    """Today's official ``field`` prices for the symbols we hold."""
+    def price_fn() -> pd.Series:
         import yfinance as yf
         syms = sorted(set(symbols_fn()) | {"SPY"})      # SPY: never an empty request
         raw = yf.download(syms, start=str(today), end=str(today + dt.timedelta(days=1)),
-                          auto_adjust=False, progress=False)["Close"]
+                          auto_adjust=False, progress=False)[field]
         if isinstance(raw, pd.Series):
             raw = raw.to_frame(syms[0])
         raw.index = pd.DatetimeIndex(raw.index).tz_localize(None)
         if raw.empty or raw.index[-1].date() != today:
-            raise RuntimeError(f"no closing prices for {today} yet")
+            raise RuntimeError(f"no {label} prices for {today} yet")
         return raw.iloc[-1].dropna()
-    return closes_fn
+    return price_fn
+
+
+def make_closes_fn(symbols_fn, today: dt.date):
+    """Today's official closes for the symbols we hold (after the close)."""
+    return _make_price_fn(symbols_fn, today, "Close", "closing")
 
 
 def make_opens_fn(symbols_fn, today: dt.date):
     """Today's official opening prices (for simulated market-on-open fills)."""
-    def opens_fn() -> pd.Series:
-        import yfinance as yf
-        syms = sorted(set(symbols_fn()) | {"SPY"})
-        raw = yf.download(syms, start=str(today), end=str(today + dt.timedelta(days=1)),
-                          auto_adjust=False, progress=False)["Open"]
-        if isinstance(raw, pd.Series):
-            raw = raw.to_frame(syms[0])
-        raw.index = pd.DatetimeIndex(raw.index).tz_localize(None)
-        if raw.empty or raw.index[-1].date() != today:
-            raise RuntimeError(f"no opening prices for {today} yet")
-        return raw.iloc[-1].dropna()
-    return opens_fn
+    return _make_price_fn(symbols_fn, today, "Open", "opening")
 
 
 def splits_today(symbols, today: dt.date) -> dict[str, float]:

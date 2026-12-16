@@ -6,23 +6,22 @@ Keys come from the environment (``ALPACA_API_KEY`` / ``ALPACA_SECRET_KEY``,
 loaded from ``trading/deploy/.secrets.env``, which is git-ignored); paper
 and live keys are different on Alpaca, so a paper key cannot move real money.
 
-Orders are market-on-close (``time_in_force=cls``), matching the backtest's
-"decide on yesterday's close, trade at today's close" timing. Alpaca takes
-MOC orders until 15:50 ET; they cannot be fractional, so quantities are
-whole shares.
+Orders are auction orders: market-on-close (``time_in_force=cls``), matching
+the backtest's "decide on yesterday's close, trade at today's close" timing,
+or market-on-open (``opg``) for accounts with a pre-open phase. Alpaca takes
+MOC orders until 15:50 ET; auction orders cannot be fractional, so
+quantities are whole shares.
 """
 from __future__ import annotations
 
 import datetime as dt
 import os
-from zoneinfo import ZoneInfo
 
 from trading.core.orders import OrderIntent
 
 from .broker import (LIVE_CONFIRM_ENV, LIVE_CONFIRM_VALUE, AccountInfo, BaseBroker, SessionInfo,
                      register_broker)
-
-ET = ZoneInfo("America/New_York")
+from .calendar import ET, now_et
 
 
 @register_broker("alpaca")
@@ -64,7 +63,7 @@ class AlpacaBroker(BaseBroker):
     def session(self) -> SessionInfo:
         from alpaca.trading.requests import GetCalendarRequest
 
-        now = dt.datetime.now(ET).replace(tzinfo=None)
+        now = now_et()
         today = now.date()
         cal = self.client.get_calendar(GetCalendarRequest(start=today - dt.timedelta(days=10), end=today))
         days = {c.date: c for c in cal}

@@ -9,6 +9,8 @@
     python -m trading.deploy.main flow --amount -500 --config ...   # record a withdrawal
     python -m trading.deploy.main backtest-risk --config ...        # overlay vs no overlay
     python -m trading.deploy.main notify-test                       # Slack / Discord hookup
+    python -m trading.deploy.main scoreboard [--post]               # weekly table of all accounts
+    python -m trading.deploy.main health [--days 5]                 # PASS/FAIL ops check
 
 ``--phase auto`` decides from the exchange clock what (if anything) is due,
 so the scheduler can simply call it every few minutes: on this Mac via
@@ -99,7 +101,7 @@ def make_alert(cfg: TradingConfig):
 
 
 def build_trader(cfg: TradingConfig, refresh: bool = True):
-    from trading.deploy.signals import make_closes_fn, make_target_fn, splits_today
+    from trading.deploy.signals import make_closes_fn, make_opens_fn, make_target_fn, splits_today
     from trading.live import get_broker_class
     from trading.live.trader import Trader
 
@@ -116,11 +118,7 @@ def build_trader(cfg: TradingConfig, refresh: bool = True):
                     alert_fn=make_alert(cfg), split_fn=splits_today)
     held = lambda: set(broker.positions()) | {o["symbol"] for o in broker.open_orders()}  # noqa: E731
     trader.closes_fn = make_closes_fn(held, today)
-    try:                                       # today's opens fill the simulator's market-on-open orders
-        from trading.deploy.signals import make_opens_fn
-        trader.opens_fn = make_opens_fn(held, today)
-    except ImportError:
-        trader.opens_fn = None
+    trader.opens_fn = make_opens_fn(held, today)   # today's opens fill the simulator's market-on-open orders
     return trader
 
 
@@ -310,7 +308,6 @@ def health(config_paths, days):
 @click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
 def notify_test(config_path):
     """Send a test message to the Slack / Discord webhook."""
-    load_secrets()
     cfg = _cfg(config_path)
     n = make_notifier(cfg)
     if not n.enabled:

@@ -6,9 +6,8 @@
 #   com.stockpredicting.awake     keeps the Mac awake Mon-Fri 05:35-16:50 (caffeinate; no sudo).
 #                                 Waking it at 05:30 needs one sudo command: scripts/wake_schedule.sh
 #   trading/deploy/install_launchd.sh install | uninstall | status
-# The Mac must be awake 05:45-09:30 and 13:45-16:40 ET on trading days (System Settings ->
-# Battery/Energy: prevent sleep, or `pmset repeat wakeorpoweron MTWRF 14:55:00`
-# in Eastern-time-equivalent local time). A missed pre-close means no trade
+# The Mac must be awake from 05:30 to 16:50 ET on trading days: the awake job keeps it up
+# once running, and scripts/wake_schedule.sh sets the 05:30 wake. A missed pre-close means no trade
 # that day (the pending rebalance is traded at the next run); the broker-side
 # catastrophic stops still protect open positions.
 set -euo pipefail

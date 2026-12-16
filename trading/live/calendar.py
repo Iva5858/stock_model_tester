@@ -1,7 +1,9 @@
-"""NYSE session calendar for brokers without one (the local simulator).
+"""NYSE session calendar and US/Eastern clock helpers.
 
-Full-day holidays only; early closes (13:00 ET) are treated as 16:00, which
-only matters for the simulator (Alpaca supplies the real calendar).
+Used by the local simulator (which has no broker calendar) and by the deploy
+layer's schedulers (trader phases, research agent, watchdog). Full-day
+holidays only; early closes (13:00 ET) are treated as 16:00, which only
+matters for the simulator (Alpaca supplies the real calendar).
 """
 from __future__ import annotations
 

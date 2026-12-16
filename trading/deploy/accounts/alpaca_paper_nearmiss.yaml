@@ -1,5 +1,5 @@
 # Alpaca PAPER account: the v4/v5 near-misses blended 1/3 each (dividend_increase, corr_timing, trend_vol_panic). Needs paper keys in trading/deploy/.secrets.env.
-# Generated from production.yaml defaults; edit freely. PAPER ONLY.
+# Based on the production.yaml template; edit freely. PAPER ONLY.
 # Sleeve $50k of the $100k paper account: at $10k most 1.3% positions round to 0 whole shares.
 account_name: alpaca_paper_nearmiss
 broker:
@@ -37,7 +37,7 @@ risk:
 orders:
   whole_shares: true
   min_order_notional: 25
-  max_order_notional: 55000   # just above the $50k sleeve: SPY timing needs single orders of $25-50k
+  max_order_notional: 55000   # just above the $50k sleeve: a large SPY position needs single orders of $25-50k
   max_turnover: 2.05
   min_weight_change: 0.005
   allow_short: false

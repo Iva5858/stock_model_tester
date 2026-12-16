@@ -179,8 +179,7 @@ def weekly_post_due(now: dt.datetime, last_posted_week: str | None) -> bool:
     """Fridays from 16:40 ET (after the post-close), once per ISO week."""
     if now.weekday() != 4 or now.time() < dt.time(16, 40):
         return False
-    week = f"{now.isocalendar()[0]}-W{now.isocalendar()[1]:02d}"
-    return last_posted_week != week
+    return last_posted_week != week_key(now)
 
 
 def week_key(now: dt.datetime) -> str:

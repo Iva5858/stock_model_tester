@@ -99,9 +99,9 @@ def check(now: dt.datetime, cfgs: list, is_session, briefs_dir: Path = Path("dat
                 continue
             if now >= due and st.get(key) != str(today):
                 alerts.append(f"[{cfg.account_name}] {phase.replace('_', '-')} did not run today "
-                              f"(due by {_at(today, anchor, plus):%H:%M} ET)")
+                              f"(due by {due:%H:%M} ET)")
     news_born = [b for b in (inception(c) for c in cfgs if c.strategy.name in NEWS_STRATEGIES) if b]
-    if uses_briefs(cfgs) and news_born:
+    if news_born:
         started = min(news_born)
         for kind, deadline in BRIEF_DEADLINES.items():
             if _at(today, deadline) < started:
@@ -173,7 +173,7 @@ def day_summary(cfg, day: dt.date, journal: list[dict], alerts: list[dict], log_
 
     missing = []
     for ph, done in ran.items():
-        key, anchor, plus = DEADLINES[ph]
+        _, anchor, plus = DEADLINES[ph]
         if not done and now >= _at(day, anchor, plus):
             missing.append(ph)
     attention = bool(missing or rejected or mismatch or aborts or errors or retired)
