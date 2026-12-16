@@ -79,7 +79,7 @@ class ResidualMomentum(BaseStrategy):
 
 @register_strategy("low_vol")
 class LowVolatility(BaseStrategy):
-    description = "Hold the least volatile stocks (trailing 1-year daily volatility)."
+    description = "Monthly: hold the least volatile quintile of stocks (trailing 1-year daily volatility), equal weight."
     reference = "Ang, Hodrick, Xing & Zhang (2006); Frazzini & Pedersen (2014) 'Betting Against Beta'"
     defaults = {"window": 252, "quantile": 0.2, "long_short": False, "freq": "M",
                 "weighting": "equal", "sector_neutral": False}

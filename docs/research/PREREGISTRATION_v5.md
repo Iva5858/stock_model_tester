@@ -31,7 +31,7 @@ v3 (21 strategies) and v4 (13) cover the textbook factors, calendar effects and 
 | 5 | `dividend_increase` | Event = an ex-dividend date whose cash amount is ≥ 1.10 × the previous ex-dividend amount, where the previous one was 20–400 days earlier. Long from the first session after the ex-date for 60 sessions. Equal weight; if fewer than 10 names, the rest is in SPY. | + : post-dividend-increase drift (Michaely, Thaler & Womack 1995). |
 | 6 | `corr_timing` | Monthly. ρ̄ = average pairwise correlation of daily returns among eligible members over the last 63 sessions, computed as (σ²_ew − mean σ²_i / N) / (mean σ_i² − mean σ²_i / N) using equal-weight index variance. Hold SPY at 1.0 when ρ̄ is above the median of its own history so far (at least 756 sessions of history), else 0.5 SPY / 0.5 T-bills. | + : high average correlation predicts high market returns, because it is a priced risk (Pollet & Wilson 2010). |
 
-8 configurations. Total trials for the Deflated Sharpe Ratio: v3 (156) + v4 (13) + v5 (8) = **177**.
+7 configurations (miscounted as 8 / 177 when first written; see deviation 5). Total trials for the Deflated Sharpe Ratio: v3 (156) + v4 (13) + v5 (7) = **176**.
 
 ## Pass criteria (same as v4)
 
