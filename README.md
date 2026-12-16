@@ -555,13 +555,30 @@ trading/
 - **Commands.**
   - `python -m trading.deploy.research_agent run --kind morning --force` runs a brief now.
   - `python -m trading.deploy.research_agent show` prints the latest brief and the watchlist.
-  - `trading/deploy/install_launchd.sh install` installs three jobs: the trader, the research agent and the keep-awake job (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+  - `trading/deploy/install_launchd.sh install` installs four jobs: the trader, the research agent, the keep-awake job and the Discord bot (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
   - `python -m trading.deploy.main health` checks the last sessions (PASS/FAIL); `scoreboard` prints every account against SPY (posted to Discord on Fridays).
 
 **Slack / Discord notifications** (`trading/deploy/notify.py`). Put an incoming-webhook URL in `TRADING_ALERT_WEBHOOK` in `.secrets.env`; Slack or Discord is detected from the URL.
 - **Alerts:** an aborted run, rejected orders, a stop or circuit-breaker action. Each distinct alert is sent at most once a day.
 - **Digests:** after each trading phase (pre-open, pre-close), the orders sent for each account; after the close, each account's equity and day P&L.
 - `python -m trading.deploy.main notify-test` sends a test message.
+
+**Discord bot: `/strategies` and `/status`** (`trading/deploy/discord_bot.py`, launchd job `com.stockpredicting.discord`). Jordan also answers two read-only slash commands:
+- `/strategies` lists every running account, its strategy, that strategy's status line from `docs/STRATEGIES.md` and its return since start against SPY.
+- `/status` shows the scoreboard.
+
+It only answers you, and no command can trade. Setup, once:
+1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application, open **Bot** and reset/copy the token.
+2. Under **OAuth2 → URL Generator**, tick `bot` and `applications.commands`, then open the generated URL to add the bot to your server.
+3. In Discord, turn on **Settings → Advanced → Developer Mode**. Right-click your name → Copy User ID; right-click the server → Copy Server ID.
+4. Add these lines to `trading/deploy/.secrets.env`:
+   - `DISCORD_BOT_TOKEN=...`
+   - `DISCORD_OWNER_ID=...`
+   - `DISCORD_GUILD_ID=...`
+   - optionally `DISCORD_CHANNEL_ID=...`, to answer in one channel only.
+5. Re-run `trading/deploy/install_launchd.sh install` (or `scripts/deploy.sh staging`).
+
+Without a token the job exits and stays off. `python -m trading.deploy.main discord-bot --print strategies` prints the answer locally.
 
 ```bash
 cp trading/deploy/.secrets.env.example trading/deploy/.secrets.env   # add Alpaca *paper* keys

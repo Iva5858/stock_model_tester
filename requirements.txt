@@ -46,3 +46,6 @@ tabulate>=0.9
 lxml>=5.0
 alpaca-py>=0.43
 requests>=2.31
+
+# Discord bot (trading/deploy/discord_bot.py: /strategies, /status)
+discord.py>=2.3

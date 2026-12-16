@@ -313,6 +313,26 @@ def health(config_paths, days):
         raise SystemExit(1)
 
 
+@cli.command("discord-bot")
+@click.option("--print", "print_only", type=click.Choice(["strategies", "status"]), default=None,
+              help="Print one answer here instead of connecting (no token needed).")
+def discord_bot_cmd(print_only):
+    """Jordan as a read-only Discord bot: /strategies and /status (see trading/deploy/discord_bot.py)."""
+    from trading.deploy import discord_bot
+    if print_only == "strategies":
+        click.echo(discord_bot.strategies_text(ACCOUNTS_DIR))
+        return
+    if print_only == "status":
+        click.echo(discord_bot.status_text(ACCOUNTS_DIR))
+        return
+    load_secrets()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if not os.environ.get("DISCORD_BOT_TOKEN"):
+        click.echo("DISCORD_BOT_TOKEN is not set in trading/deploy/.secrets.env: the Discord bot is off.")
+        return                                   # exit 0: launchd does not restart it
+    discord_bot.run_bot(ACCOUNTS_DIR)
+
+
 @cli.command("notify-test")
 @click.option("--config", "config_path", default=None, help="Defaults to the first account file.")
 def notify_test(config_path):
