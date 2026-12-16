@@ -63,15 +63,27 @@ class BaseBroker(ABC):
     def session(self) -> SessionInfo: ...
 
     @abstractmethod
-    def submit_moc(self, orders: list[OrderIntent], tag: str) -> list[str]:
-        """Submit market-on-close orders; return broker order ids."""
+    def submit_moc(self, orders: list[OrderIntent], tag: str) -> list[dict]:
+        """Submit market-on-close orders one by one (a rejection does not stop the
+        rest). Returns ``[{"symbol", "id", "error"}]``. ``tag`` starts with the
+        account name and is unique per attempt; client order ids derive from it."""
 
     @abstractmethod
-    def open_orders(self) -> list[dict]: ...
+    def open_orders(self, prefix: str | None = None) -> list[dict]:
+        """Open orders, optionally only those whose client order id starts with ``prefix``."""
 
     @abstractmethod
-    def cancel_all(self) -> int: ...
+    def cancel_all(self, prefix: str | None = None) -> int:
+        """Cancel open orders (only this account's, when ``prefix`` is given)."""
 
     def place_protective_stop(self, symbol: str, qty: float, stop_price: float, tag: str) -> str | None:
         """Broker-side GTC stop (fail-safe for when this machine is down). Optional."""
         return None
+
+    def latest_prices(self, symbols: list[str]) -> dict[str, float]:
+        """Live last-trade prices (used to size orders). Empty if unsupported."""
+        return {}
+
+    def cancel_protective_stops(self, prefix: str) -> int:
+        """Cancel this account's protective stops (client ids ``{prefix}-stop-*``)."""
+        return 0

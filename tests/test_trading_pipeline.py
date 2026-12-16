@@ -141,3 +141,62 @@ def test_cash_flow_goes_to_reserve(setup):
     broker.st["cash"] += 5000
     t.record_flow(5000)
     assert make().capital(broker.account().equity) == pytest.approx(cap0)
+
+
+# ── regressions from the second review ────────────────────────────────────────
+def _trader(cfg, broker, target, split_fn=None):
+    return Trader(cfg, broker, target, split_fn=split_fn)
+
+
+def test_missed_day_does_not_skip_rebalance(setup):
+    w, cfg, broker, make, day, tmp = setup
+    day(1)
+    # the strategy re-decides on day 2's close but the machine is asleep on day 3;
+    # on day 4 the target (decided day 2, newer than the last traded) must still trade
+    snap = {"d": w.days[2]}
+
+    def target():
+        return TargetSnapshot(pd.Series({"A": 0.2, "B": 0.2}), snap["d"], w.days[3], w.px.loc[w.days[3]])
+    broker.clock = dt.datetime.combine(w.days[4].date(), dt.time(15, 20))
+    res = _trader(cfg, broker, target).pre_close()
+    assert res["status"] == "submitted" and res["rebalance"]
+
+
+def test_vanished_long_is_an_external_exit(setup):
+    w, cfg, broker, make, day, tmp = setup
+    day(1)
+    broker.st["positions"]["A"] = 0.0           # broker-side stop fired overnight
+    broker.st["cash"] += 50 * 100.0
+    broker._save()
+    w.i = 2
+    broker.clock = dt.datetime.combine(w.days[2].date(), dt.time(15, 20))
+    t = make()
+    res = t.pre_close()
+    assert any(e.kind == "external_exit" and e.asset == "A" for e in t.risk.events)
+    assert all(o["symbol"] != "A" or o["side"] != "buy" for o in res.get("orders", []))
+
+
+def test_split_is_reconciled_and_mismatch_aborts(setup):
+    w, cfg, broker, make, day, tmp = setup
+    day(1)
+    w.i = 2                                     # 2-for-1 split of B (held 80): the simulator applies it
+    broker.clock = dt.datetime.combine(w.days[2].date(), dt.time(15, 20))
+    res = _trader(cfg, broker, w.target, split_fn=lambda syms, d: {"B": 2.0}).pre_close(dry_run=True)
+    assert res["status"] == "dry_run"
+    b = [o for o in res["orders"] if o["symbol"] == "B"]
+    assert broker.positions()["B"] == 160 and not b   # frozen today: no live price to size it
+    broker.st["positions"]["B"] = 95.0          # unexplained change
+    broker._save()
+    res = _trader(cfg, broker, w.target, split_fn=lambda syms, d: {}).pre_close(dry_run=True)
+    assert "position mismatch" in res["reason"]
+
+
+def test_cancel_is_scoped_to_the_account(tmp_path):
+    b = SimBroker(tmp_path / "s.json")
+    b.st["orders"] = [{"id": "1", "symbol": "A", "side": "buy", "qty": 1, "status": "open", "tag": "mine-1"},
+                      {"id": "2", "symbol": "B", "side": "buy", "qty": 1, "status": "open", "tag": "manual"}]
+    assert b.cancel_all(prefix="mine") == 1 and len(b.open_orders()) == 1
+
+
+def test_alpaca_symbol_mapping():
+    assert AlpacaBroker._to_alpaca("BRK-B") == "BRK.B" and AlpacaBroker._from_alpaca("BF.B") == "BF-B"

@@ -1,0 +1,52 @@
+# Local simulated account (no broker, no keys): forward record of dividend_increase alone, filled at official closes.
+# Generated from production.yaml defaults; edit freely. PAPER ONLY.
+account_name: shadow_dividend_increase
+broker:
+  name: sim
+  mode: paper
+  sim_state_file: trading/state/shadow_dividend_increase/sim_broker.json
+  sim_starting_cash: 10000.0
+strategy:
+  name: dividend_increase
+  params: {}
+  universe: null
+capital:
+  fraction: 1.0
+  max_capital: 10000
+risk:
+  stop_loss: 0.15
+  trailing_stop: null
+  stop_cooldown: 21
+  max_position_weight: 0.1
+  exempt_from_position_cap:
+  - SPY
+  - XLB
+  - XLE
+  - XLF
+  - XLI
+  - XLK
+  - XLP
+  - XLU
+  - XLV
+  - XLY
+  max_gross_exposure: 1.0
+  max_net_exposure: 1.0
+  portfolio_drawdown_limit: 0.25
+  breaker_cooldown: 21
+  daily_loss_limit: 0.05
+  catastrophic_stop: 0.3
+orders:
+  whole_shares: true
+  min_order_notional: 25
+  max_order_notional: 5000
+  max_turnover: 2.05
+  min_weight_change: 0.005
+  allow_short: false
+checks:
+  kill_switch_file: trading/state/KILL
+  require_previous_session_data: true
+  pre_close_window_start_min: 60
+  pre_close_cutoff_min: 12
+  post_close_delay_min: 20
+state_dir: trading/state
+alert_webhook_env: TRADING_ALERT_WEBHOOK

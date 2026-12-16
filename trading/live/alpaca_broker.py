@@ -49,8 +49,17 @@ class AlpacaBroker(BaseBroker):
         return AccountInfo(equity=float(a.equity), cash=float(a.cash), buying_power=float(a.buying_power),
                            trading_blocked=bool(a.trading_blocked or a.account_blocked))
 
+    # Yahoo/this project write class shares as BRK-B; Alpaca as BRK.B.
+    @staticmethod
+    def _to_alpaca(sym: str) -> str:
+        return sym.replace("-", ".")
+
+    @staticmethod
+    def _from_alpaca(sym: str) -> str:
+        return sym.replace(".", "-")
+
     def positions(self) -> dict[str, float]:
-        return {p.symbol: float(p.qty) for p in self.client.get_all_positions()}
+        return {self._from_alpaca(p.symbol): float(p.qty) for p in self.client.get_all_positions()}
 
     def session(self) -> SessionInfo:
         from alpaca.trading.requests import GetCalendarRequest
@@ -66,32 +75,62 @@ class AlpacaBroker(BaseBroker):
             return SessionInfo(True, now, close, prev)
         return SessionInfo(False, now, None, prev)
 
-    def submit_moc(self, orders: list[OrderIntent], tag: str) -> list[str]:
+    def submit_moc(self, orders: list[OrderIntent], tag: str) -> list[dict]:
         from alpaca.trading.enums import OrderSide, TimeInForce
         from alpaca.trading.requests import MarketOrderRequest
 
-        ids = []
+        out = []
         for i, o in enumerate(orders):
-            if o.qty != int(o.qty):
-                raise ValueError(f"MOC orders must be whole shares: {o}")
-            req = MarketOrderRequest(symbol=o.symbol, qty=int(o.qty),
-                                     side=OrderSide.BUY if o.side == "buy" else OrderSide.SELL,
-                                     time_in_force=TimeInForce.CLS,
-                                     client_order_id=f"{tag}-{i}-{o.symbol}"[:48])
-            ids.append(str(self.client.submit_order(order_data=req).id))
-        return ids
+            try:
+                if o.qty != int(o.qty):
+                    raise ValueError("MOC orders must be whole shares")
+                req = MarketOrderRequest(symbol=self._to_alpaca(o.symbol), qty=int(o.qty),
+                                         side=OrderSide.BUY if o.side == "buy" else OrderSide.SELL,
+                                         time_in_force=TimeInForce.CLS,
+                                         client_order_id=f"{tag}-{i}-{o.symbol}"[:48])
+                out.append({"symbol": o.symbol, "id": str(self.client.submit_order(order_data=req).id),
+                            "error": None})
+            except Exception as e:          # keep going: one rejection must not strand the rest
+                out.append({"symbol": o.symbol, "id": None, "error": f"{type(e).__name__}: {e}"})
+        return out
 
-    def open_orders(self) -> list[dict]:
+    def _open(self):
         from alpaca.trading.enums import QueryOrderStatus
         from alpaca.trading.requests import GetOrdersRequest
+        return self.client.get_orders(filter=GetOrdersRequest(status=QueryOrderStatus.OPEN, limit=500))
 
-        out = self.client.get_orders(filter=GetOrdersRequest(status=QueryOrderStatus.OPEN))
-        return [{"id": str(o.id), "symbol": o.symbol, "side": str(o.side), "qty": float(o.qty or 0),
-                 "type": str(o.order_type), "tif": str(o.time_in_force)} for o in out]
+    def open_orders(self, prefix: str | None = None) -> list[dict]:
+        return [{"id": str(o.id), "symbol": self._from_alpaca(o.symbol), "side": str(o.side),
+                 "qty": float(o.qty or 0), "type": str(o.order_type), "tif": str(o.time_in_force),
+                 "client_order_id": o.client_order_id}
+                for o in self._open() if prefix is None or str(o.client_order_id).startswith(prefix)]
 
-    def cancel_all(self) -> int:
-        res = self.client.cancel_orders()
-        return len(res or [])
+    def cancel_all(self, prefix: str | None = None) -> int:
+        n = 0
+        for o in self.open_orders(prefix):
+            self.client.cancel_order_by_id(o["id"])
+            n += 1
+        return n
+
+    def latest_prices(self, symbols: list[str]) -> dict[str, float]:
+        """Last trades from Alpaca's data API (IEX feed on free plans). Sizing with
+        live prices keeps quantities right on split days and tracks the MOC price
+        better than yesterday's close."""
+        from alpaca.data.historical import StockHistoricalDataClient
+        from alpaca.data.requests import StockLatestTradeRequest
+
+        if not symbols:
+            return {}
+        client = StockHistoricalDataClient(os.environ["ALPACA_API_KEY"], os.environ["ALPACA_SECRET_KEY"])
+        out = {}
+        for i in range(0, len(symbols), 200):
+            chunk = [self._to_alpaca(s) for s in symbols[i:i + 200]]
+            res = client.get_stock_latest_trade(StockLatestTradeRequest(symbol_or_symbols=chunk))
+            out.update({self._from_alpaca(k): float(v.price) for k, v in res.items() if v and v.price})
+        return out
+
+    def cancel_protective_stops(self, prefix: str) -> int:
+        return self.cancel_all(prefix=f"{prefix}-stop-")
 
     def place_protective_stop(self, symbol: str, qty: float, stop_price: float, tag: str) -> str | None:
         from alpaca.trading.enums import OrderSide, TimeInForce
@@ -99,6 +138,7 @@ class AlpacaBroker(BaseBroker):
 
         if qty <= 0 or qty != int(qty):
             return None
-        req = StopOrderRequest(symbol=symbol, qty=int(qty), side=OrderSide.SELL, time_in_force=TimeInForce.GTC,
-                               stop_price=round(stop_price, 2), client_order_id=f"{tag}-stop-{symbol}"[:48])
+        req = StopOrderRequest(symbol=self._to_alpaca(symbol), qty=int(qty), side=OrderSide.SELL,
+                               time_in_force=TimeInForce.GTC, stop_price=round(stop_price, 2),
+                               client_order_id=f"{tag}-{symbol}"[:48])
         return str(self.client.submit_order(order_data=req).id)

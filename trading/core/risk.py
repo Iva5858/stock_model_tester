@@ -139,6 +139,13 @@ class RiskManager:
         return self.state.breaker_until >= 0 and self.state.bar <= self.state.breaker_until
 
     # ── daily check on closing prices ─────────────────────────────────────
+    def register_external_exit(self, date, name: str, reason: str) -> None:
+        """A position closed outside the strategy (e.g. the broker-side catastrophic
+        stop fired): treat it as a stop, with the usual re-entry cooldown."""
+        self.state.positions.pop(name, None)
+        self.state.cooldown_until[name] = self.state.bar + self.limits.stop_cooldown
+        self._log(date, "external_exit", name, reason)
+
     def adjust_for_split(self, name: str, ratio: float) -> None:
         """A ``ratio``-for-1 split: divide stored entry/extreme prices by it."""
         pos = self.state.positions.get(name)

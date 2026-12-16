@@ -118,9 +118,9 @@ class SuiteRunner:
         self.rf = spy_panel.rf_daily
 
     # ── single config ────────────────────────────────────────────────────────
-    def inputs_for(self, strat_cls, universe: str) -> dict:
+    def inputs_for(self, strat, universe: str) -> dict:
         inputs = {"execution_lag": self.cfg.execution_lag}
-        for req in strat_cls.requires:
+        for req in strat.requires:
             key = (req, universe)
             if key not in self._inputs_cache:
                 logger.info("Computing signal provider '%s' on %s", req, universe)
@@ -135,7 +135,7 @@ class SuiteRunner:
         strat_cls = get_strategy(spec.strategy)
         panel = self.panels[spec.universe]
         strat = strat_cls(**(params if params is not None else spec.params))
-        inputs = self.inputs_for(strat_cls, spec.universe)
+        inputs = self.inputs_for(strat, spec.universe)   # instance: combo knows its own requires
         sig = strat.generate(panel, inputs)
         out = run_backtest(sig.targets, panel.returns(sig.session), panel.rf_daily,
                            _engine(self.cfg, spec.universe, bps), session=sig.session)

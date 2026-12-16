@@ -59,7 +59,8 @@ SMALL = {"pca_stat_arb": {"n_factors": 3, "pca_window": 120, "resid_window": 40}
          "managed_momentum": {"lookback": 120, "vol_window": 60}, "sector_trend": {"lookback": 120},
          "sector_momentum": {"lookback": 120},
          "seasonality": {"min_years": 1}, "seasonality_ls": {"min_years": 1},
-         "corr_timing": {"min_history": 120}}
+         "corr_timing": {"min_history": 120},
+         "combo": {"component_params": {"corr_timing": {"min_history": 120}}}}
 
 
 # ── strategies ───────────────────────────────────────────────────────────────

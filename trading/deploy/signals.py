@@ -21,6 +21,9 @@ from trading.core.config import TradingConfig
 from trading.live.trader import TargetSnapshot
 
 log = logging.getLogger("trading")
+_PANELS: dict = {}
+_PROVIDED: dict = {}
+_REFRESHED: dict = {}
 
 
 def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, start: str = "2000-01-01"):
@@ -35,12 +38,26 @@ def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, sta
                 log.warning("S&P 500 membership file is %.0f days old: index additions since then are "
                             "missing. Refresh data/universes/sp500_history_intervals.csv.", age)
         t0 = time.time()
-        panel = get_universe(universe, start=start, end=str(today), refresh=refresh)
+        key = (universe, start, str(today))
+        if key not in _PANELS:                        # one download per process, shared by accounts
+            _PANELS[key] = get_universe(universe, start=start, end=str(today),
+                                        refresh=refresh and not _REFRESHED.get(str(today), False))
+            _REFRESHED[str(today)] = True
+        panel = _PANELS[key]
         panel = panel.slice(None, pd.Timestamp(today) - pd.Timedelta(days=1))
-        inputs = {"execution_lag": 0}
-        for req in cls.requires:
-            scores, _ = get_signal_provider(req)(panel, execution_lag=1)
-            inputs[req] = scores
+        # Same timing as the backtest: decided at the last close, traded at the next (lag 1).
+        inputs = {"execution_lag": 1}
+        for req in strat.requires:
+            # event data (dividends, filings) is re-downloaded once per day, then shared
+            fresh = refresh and not _REFRESHED.get(f"{req}:{today}", False)
+            pkey = (req, universe, str(today))
+            if pkey not in _PROVIDED:
+                try:
+                    _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1, refresh=fresh)
+                except TypeError:            # provider without a refresh option
+                    _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1)
+                _REFRESHED[f"{req}:{today}"] = True
+            inputs[req] = _PROVIDED[pkey][0]
         sig = strat.generate(panel, inputs)
         if sig.session != "cc":
             raise ValueError(f"{cfg.strategy.name} trades session '{sig.session}'; production supports "
@@ -48,6 +65,16 @@ def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, sta
         rows = sig.targets.dropna(how="all")
         if rows.empty:
             raise RuntimeError("strategy produced no target")
+        # every name that traded the session before must have a close on the latest session
+        last, prev = panel.close.iloc[-1], panel.close.iloc[-2]
+        stale = prev.notna() & last.isna()
+        if stale.mean() > 0.02:
+            raise RuntimeError(f"{int(stale.sum())} tickers have no close for {panel.close.index[-1].date()} "
+                               f"(e.g. {list(stale[stale].index[:8])}); refusing to trade on stale data")
+        wanted = rows.iloc[-1].fillna(0.0)
+        bad = [t for t in wanted.index[wanted.abs() > 1e-9] if pd.isna(last.get(t))]
+        if bad:
+            raise RuntimeError(f"target includes names without a fresh close: {bad[:8]}")
         log.info("signal %s computed in %.0fs", strat.label(), time.time() - t0)
         return TargetSnapshot(weights=rows.iloc[-1].fillna(0.0), decided_at=rows.index[-1],
                               data_through=panel.close.index[-1], prices=panel.close.ffill().iloc[-1])

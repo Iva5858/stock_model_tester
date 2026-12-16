@@ -8,7 +8,6 @@
     <string>__REPO__/.venv/bin/python</string>
     <string>-m</string><string>trading.deploy.main</string>
     <string>run</string><string>--phase</string><string>auto</string>
-    <string>--config</string><string>__REPO__/trading/deploy/production.yaml</string>
   </array>
   <key>WorkingDirectory</key><string>__REPO__</string>
   <!-- every 5 minutes; the job itself decides (from the exchange clock) whether anything is due -->

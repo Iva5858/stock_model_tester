@@ -8,4 +8,4 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 tzdata
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
-CMD ["python", "-m", "trading.deploy.main", "daemon", "--config", "trading/deploy/production.yaml"]
+CMD ["python", "-m", "trading.deploy.main", "daemon"]

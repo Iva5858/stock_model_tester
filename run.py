@@ -1008,7 +1008,7 @@ def alpha_backtest(strategy_name, params, universe, cost_bps, config, refresh_da
     spec = ConfigSpec(strategy_name, _parse_params(params), "", universe or cls.default_universe)
     spec.label = cls(**spec.params).label()
     panels = _load_panels({spec.universe}, cfg.start, cfg.end or _yesterday(), refresh_data)
-    providers = {r: get_signal_provider(r) for r in cls.requires}
+    providers = {r: get_signal_provider(r) for r in cls(**spec.params).requires}
     runner = SuiteRunner(cfg, panels, FileAlphaResultsStore(), providers=providers)
     sig, out, _ = runner.backtest(spec, bps=cost_bps)
     live = out.gross_exposure[out.gross_exposure > 1e-9]
@@ -1052,7 +1052,7 @@ def alpha_sweep(config, suite_id, no_sensitivity, refresh_data, report, report_t
     cfg.end = cfg.end or _yesterday()
     specs = [ConfigSpec.parse(d, cfg.universe_alias) for d in cfg.configs]
     panels = _load_panels({s.universe for s in specs}, cfg.start, cfg.end, refresh_data)
-    requires = {r for s in specs for r in get_strategy(s.strategy).requires}
+    requires = {r for s in specs for r in get_strategy(s.strategy)(**s.params).requires}
     providers = {r: get_signal_provider(r) for r in requires}
     factors = load_ff_factors(refresh=refresh_data)
     store = FileAlphaResultsStore()
@@ -1107,8 +1107,8 @@ def alpha_signals(strategy_name, params, capital, refresh_data):
     strat = cls(**_parse_params(params))
     panels = _load_panels({cls.default_universe}, "2000-01-01", None, refresh_data)
     panel = panels[cls.default_universe]
-    inputs = {"execution_lag": 0}
-    for req in cls.requires:
+    inputs = {"execution_lag": 1}   # same timing as the backtest (decide at close, trade next close)
+    for req in strat.requires:
         scores, _ = get_signal_provider(req)(panel, execution_lag=1)
         inputs[req] = scores
     sig = strat.generate(panel, inputs)

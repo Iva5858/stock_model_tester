@@ -9,6 +9,8 @@ Layer rule: ``data/`` imports nothing from the rest of the project.
 """
 from __future__ import annotations
 
+import json
+
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -136,18 +138,42 @@ def load_ohlcv(tickers: list[str], start: str = "2000-01-01", end: str | None = 
     paths = {f: cache_dir / f"{f}.parquet" for f in FIELDS}
 
     cached = {}
-    if not refresh and all(p.exists() for p in paths.values()):
+    if all(p.exists() for p in paths.values()):
         cached = {f: pd.read_parquet(p) for f, p in paths.items()}
-        missing = [t for t in tickers if t not in cached["close"].columns]
+    # tickers Yahoo had no data for (mostly delisted): skip them for 30 days
+    unavail_path = cache_dir / "unavailable.json"
+    unavail = json.loads(unavail_path.read_text()) if unavail_path.exists() else {}
+    today = pd.Timestamp.today().normalize()
+    skip = {t for t, d in unavail.items() if today - pd.Timestamp(d) < pd.Timedelta(days=30)}
+    if refresh or not cached:
+        # refresh only series that are still alive (data in the last 30 days) or not cached yet
+        alive_cut = today - pd.Timedelta(days=30)
+        last = cached["close"].apply(lambda c: c.last_valid_index()) if cached else pd.Series(dtype=object)
+        missing = [t for t in tickers if t not in skip
+                   and (t not in last.index or pd.isna(last[t]) or last[t] >= alive_cut)]
     else:
-        missing = list(tickers)
+        missing = [t for t in tickers if t not in cached["close"].columns and t not in skip]
 
     if missing:
         fresh = _download(missing, start, end)
+        got_fresh = [t for t in missing if t in fresh["close"].columns and fresh["close"][t].notna().any()]
+        failed = sorted(set(missing) - set(got_fresh))
+        if failed:
+            logger.warning("Download failed for %d tickers (kept any cached data; skipped for 30 days): %s",
+                           len(failed), failed[:20])
+            unavail.update({t: str(today.date()) for t in failed
+                            if not (cached and t in cached["close"].columns)})
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            unavail_path.write_text(json.dumps(unavail, indent=0, sort_keys=True))
         if cached:
-            cached = {f: cached[f].join(fresh[f], how="outer") for f in FIELDS}
+            # merge, never replace: other universes' tickers stay, failed downloads keep old data
+            merged = {}
+            for f in FIELDS:
+                keep = cached[f].drop(columns=[t for t in got_fresh if t in cached[f].columns])
+                merged[f] = keep.join(fresh[f][got_fresh], how="outer")
+            cached = merged
         else:
-            cached = fresh
+            cached = {f: fresh[f][got_fresh] for f in FIELDS}
         for f, p in paths.items():
             cached[f].sort_index().to_parquet(p)
 

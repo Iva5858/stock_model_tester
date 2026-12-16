@@ -32,15 +32,30 @@ os.chdir(ROOT)
 from trading.core.config import TradingConfig  # noqa: E402
 
 DEFAULT_CONFIG = "trading/deploy/production.yaml"
+ACCOUNTS_DIR = Path("trading/deploy/accounts")
 SECRETS = Path("trading/deploy/.secrets.env")
 log = logging.getLogger("trading")
 
 
 def _setup_logging(cfg: TradingConfig) -> None:
-    d = Path(cfg.state_dir) / cfg.account_name
+    d = Path(cfg.state_dir)
     d.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
-                        handlers=[logging.StreamHandler(), logging.FileHandler(d / "trader.log")])
+    if not log.handlers:
+        fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+        for h in (logging.StreamHandler(), logging.FileHandler(d / "trader.log")):
+            h.setFormatter(fmt)
+            log.addHandler(h)
+        log.setLevel(logging.INFO)
+
+
+def _account_configs(paths: tuple[str, ...]) -> list[str]:
+    """Explicit --config paths, else every account file in trading/deploy/accounts/."""
+    if paths:
+        return list(paths)
+    found = sorted(str(p) for p in ACCOUNTS_DIR.glob("*.yaml"))
+    if not found:
+        raise click.UsageError(f"no account files in {ACCOUNTS_DIR}/ and no --config given")
+    return found
 
 
 def load_secrets(path: Path = SECRETS) -> None:
@@ -70,7 +85,7 @@ def make_alert(cfg: TradingConfig):
 
 
 def build_trader(cfg: TradingConfig, refresh: bool = True):
-    from trading.deploy.signals import make_closes_fn, make_target_fn
+    from trading.deploy.signals import make_closes_fn, make_target_fn, splits_today
     from trading.live import get_broker_class
     from trading.live.trader import Trader
 
@@ -81,8 +96,9 @@ def build_trader(cfg: TradingConfig, refresh: bool = True):
         broker = get_broker_class(b.name)(mode=b.mode)
     today = broker.session().now_et.date()
     trader = Trader(cfg, broker, make_target_fn(cfg, today, refresh=refresh),
-                    alert_fn=make_alert(cfg))
-    trader.closes_fn = make_closes_fn(lambda: list(broker.positions()), today)
+                    alert_fn=make_alert(cfg), split_fn=splits_today)
+    trader.closes_fn = make_closes_fn(
+        lambda: set(broker.positions()) | {o["symbol"] for o in broker.open_orders()}, today)
     return trader
 
 
@@ -111,11 +127,6 @@ def run_once(cfg: TradingConfig, phase: str, dry_run: bool, force_time: bool) ->
     if phase == "post-close":
         if dry_run:
             return {"status": "dry_run", "reason": "post-close changes state; not run in dry-run"}
-        from trading.deploy.signals import splits_today
-        today = trader.broker.session().now_et.date()
-        for sym, ratio in splits_today(list(trader.broker.positions()), today).items():
-            trader.risk.adjust_for_split(sym, ratio)
-            trader.journal.write("split_adjusted", symbol=sym, ratio=ratio)
         return trader.post_close(force_time=force_time)
     raise click.BadParameter(f"unknown phase {phase}")
 
@@ -132,38 +143,48 @@ def _cfg(path) -> TradingConfig:
     return cfg
 
 
+def _run_accounts(paths, phase, dry_run, force_time, quiet_idle=False) -> int:
+    failures = 0
+    for path in paths:
+        cfg = _cfg(path)
+        try:
+            res = run_once(cfg, phase, dry_run, force_time)
+        except PermissionError as e:              # e.g. no Alpaca keys yet: skip, don't alert-spam
+            log.info("[%s] skipped: %s", cfg.account_name, e)
+            res = {"status": "skipped", "reason": str(e)}
+        except Exception as e:
+            failures += 1
+            make_alert(cfg)(f"[{cfg.account_name}] run failed: {type(e).__name__}: {e}")
+            log.exception("[%s] run failed", cfg.account_name)
+            continue
+        if not (quiet_idle and res.get("status") in ("nothing due", "skipped")):
+            log.info("[%s] %s", cfg.account_name, json.dumps(res, default=str)[:3000])
+    return failures
+
+
 @cli.command()
-@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+@click.option("--config", "config_paths", multiple=True,
+              help="Account file(s). Default: every *.yaml in trading/deploy/accounts/.")
 @click.option("--phase", type=click.Choice(["auto", "pre-close", "post-close"]), default="auto")
 @click.option("--dry-run", is_flag=True, help="Compute and log orders; submit nothing.")
 @click.option("--force-time", is_flag=True, help="Ignore the time-of-day window (testing).")
-def run(config_path, phase, dry_run, force_time):
-    """Run whatever phase is due (or the one named)."""
-    cfg = _cfg(config_path)
-    try:
-        res = run_once(cfg, phase, dry_run, force_time)
-    except Exception as e:
-        make_alert(cfg)(f"[{cfg.account_name}] run failed: {type(e).__name__}: {e}")
-        log.exception("run failed")
+def run(config_paths, phase, dry_run, force_time):
+    """Run whatever phase is due (or the one named) for each account."""
+    load_secrets()
+    if _run_accounts(_account_configs(config_paths), phase, dry_run, force_time):
         raise SystemExit(1)
-    click.echo(json.dumps(res, indent=1, default=str))
 
 
 @cli.command()
-@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+@click.option("--config", "config_paths", multiple=True)
 @click.option("--every", default=300, show_default=True, help="Seconds between checks.")
-def daemon(config_path, every):
+def daemon(config_paths, every):
     """Loop forever, running whatever phase is due (for a cloud VM / container)."""
-    cfg = _cfg(config_path)
-    log.info("daemon started for %s (%s, %s)", cfg.account_name, cfg.broker.name, cfg.broker.mode)
+    load_secrets()
+    paths = _account_configs(config_paths)
+    log.info("daemon started for %s", paths)
     while True:
-        try:
-            res = run_once(cfg, "auto", dry_run=False, force_time=False)
-            if res.get("status") != "nothing due":
-                log.info("%s", json.dumps(res, default=str)[:2000])
-        except Exception as e:
-            make_alert(cfg)(f"[{cfg.account_name}] daemon run failed: {type(e).__name__}: {e}")
-            log.exception("daemon run failed")
+        _run_accounts(paths, "auto", dry_run=False, force_time=False, quiet_idle=True)
         time.sleep(every)
 
 
@@ -244,7 +265,7 @@ def backtest_risk(config_path, start, end):
     panel = get_universe(cfg.strategy.universe or cls.default_universe, start="2000-01-01", end=None)
     panel = panel.slice(None, end)
     inputs = {"execution_lag": 1}
-    for req in cls.requires:
+    for req in strat.requires:
         inputs[req], _ = get_signal_provider(req)(panel, execution_lag=1)
     sig = strat.generate(panel, inputs)
     caps_only = replace(cfg.risk, stop_loss=None, trailing_stop=None, portfolio_drawdown_limit=None,

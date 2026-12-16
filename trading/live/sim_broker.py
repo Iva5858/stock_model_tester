@@ -14,6 +14,7 @@ import pandas as pd
 from trading.core.orders import OrderIntent
 
 from .broker import AccountInfo, BaseBroker, SessionInfo, register_broker
+from .calendar import is_session, now_et, previous_session
 
 
 @register_broker("sim")
@@ -43,37 +44,46 @@ class SimBroker(BaseBroker):
         return {s: q for s, q in self.st["positions"].items() if q}
 
     def session(self) -> SessionInfo:
-        now = self.clock or dt.datetime.now()
-        bday = pd.offsets.BDay()
-        is_td = now.weekday() < 5
-        prev = (pd.Timestamp(now.date()) - bday).date()
+        """US/Eastern clock with NYSE full-day holidays (``clock`` overrides, for tests)."""
+        now = self.clock or now_et()
+        is_td = is_session(now.date())
+        prev = previous_session(now.date())
         close = dt.datetime.combine(now.date(), dt.time(16, 0)) if is_td else None
         return SessionInfo(is_td, now, close, prev)
 
-    def submit_moc(self, orders: list[OrderIntent], tag: str) -> list[str]:
-        ids = []
+    def submit_moc(self, orders: list[OrderIntent], tag: str) -> list[dict]:
+        out = []
         for o in orders:
             self.st["seq"] += 1
             oid = f"sim-{self.st['seq']}"
             self.st["orders"].append({"id": oid, "symbol": o.symbol, "side": o.side, "qty": o.qty,
                                       "status": "open", "tag": tag})
-            ids.append(oid)
+            out.append({"symbol": o.symbol, "id": oid, "error": None})
         self._save()
-        return ids
+        return out
 
-    def open_orders(self) -> list[dict]:
-        return [o for o in self.st["orders"] if o["status"] == "open"]
+    def open_orders(self, prefix: str | None = None) -> list[dict]:
+        return [o for o in self.st["orders"] if o["status"] == "open"
+                and (prefix is None or str(o.get("tag", "")).startswith(prefix))]
 
-    def cancel_all(self) -> int:
+    def cancel_all(self, prefix: str | None = None) -> int:
         n = 0
-        for o in self.st["orders"]:
-            if o["status"] == "open":
-                o["status"] = "cancelled"
-                n += 1
+        for o in self.open_orders(prefix):
+            o["status"] = "cancelled"
+            n += 1
         self._save()
         return n
 
     # ── simulation only ────────────────────────────────────────────────────
+    def apply_splits(self, ratios: dict[str, float]) -> None:
+        """A real account's share counts change on a split; the simulator's must too."""
+        for sym, r in ratios.items():
+            if self.st["positions"].get(sym):
+                self.st["positions"][sym] *= r
+                if sym in self.st["last_prices"]:
+                    self.st["last_prices"][sym] /= r
+        self._save()
+
     def settle(self, closes: pd.Series | dict) -> None:
         """Fill every open MOC order at these closes and mark the book."""
         closes = dict(closes)

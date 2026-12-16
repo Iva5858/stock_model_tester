@@ -1,3 +1,4 @@
+# TEMPLATE / single-account example. The scheduler runs every file in trading/deploy/accounts/.
 # One trading account. Unknown keys are rejected (a typo cannot disable a limit).
 # PAPER TRADING. Nothing in this repo has passed its pre-registered out-of-sample
 # test yet (see docs/research/FINDINGS.md); treat live money as unjustified.
