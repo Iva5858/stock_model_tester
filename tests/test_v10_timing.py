@@ -11,8 +11,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from experiments.provider_oil import oil_observations  # noqa: E402
 from strategy.library import get_strategy  # noqa: E402
 from strategy.library.event_calendar import earn_days  # noqa: E402
-from strategy.library.timing_v10 import (fomc_cycle_exposure, fomc_cycle_week,  # noqa: E402
-                                         oil_exposure, oil_monthly_change)
+from strategy.library.archive.fomc_cycle import fomc_cycle_exposure, fomc_cycle_week  # noqa: E402
+from strategy.library.timing_v10 import oil_exposure, oil_monthly_change  # noqa: E402
 from tests.test_strategies import make_panel  # noqa: E402
 
 

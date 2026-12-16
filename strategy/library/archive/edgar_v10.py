@@ -1,4 +1,5 @@
 """SEC EDGAR event strategies of pre-registered suite v10, section C (trials 214-216).
+Archived after the v10 holdout (Sharpe below 0.30); kept registered so v10 reproduces.
 
 * ``cfo_departure``        short 60 sessions after an 8-K item 5.02 announcing a
   CFO departure, hedged with SPY (Mian 2001; Hennes, Leone & Miller 2008).
@@ -17,8 +18,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .base import BaseStrategy, StrategySignal, eligible, register_strategy, without
-from .event_premia import _event_book, _ShortAfterEvent, _synthetic_events, most_recent_slots
+from ..base import BaseStrategy, StrategySignal, eligible, register_strategy, without
+from ..event_premia import _event_book, _ShortAfterEvent, _synthetic_events, most_recent_slots
 
 # earnings_premium (pre-registered, trial 216); the expected date is the v9 ``earnings_delay`` one
 PRIOR_MIN_DAYS, PRIOR_MAX_DAYS = 350, 380
@@ -27,6 +28,7 @@ YEAR_DAYS = 364
 
 @register_strategy("cfo_departure")
 class CfoDeparture(_ShortAfterEvent):
+    archived = True
     description = ("Short for 60 sessions after an 8-K / 8-K/A with item 5.02 whose text puts "
                    "'chief/principal financial officer' within 200 characters of a departure stem "
                    "(resign, terminat, depart, step(ping) down, will leave, retire); -5% per name, at "
@@ -42,6 +44,7 @@ class CfoDeparture(_ShortAfterEvent):
 
 @register_strategy("comment_letter_short")
 class CommentLetterShort(_ShortAfterEvent):
+    archived = True
     description = ("Short for 60 sessions from the session after an SEC staff comment letter "
                    "(EDGAR UPLOAD) is filed, -5% per name, at most 20 (newest first), each hedged "
                    "with +5% SPY (pre-registered v10, trial 215).")
@@ -123,6 +126,7 @@ def premium_distance(report: pd.DataFrame, lead: int, after: int, wait: int) -> 
 
 @register_strategy("earnings_premium")
 class EarningsPremium(BaseStrategy):
+    archived = True
     description = ("Long from 10 sessions before the expected earnings date (last year's same-quarter "
                    "8-K 2.02 release + 364 days) through 1 session after the release, or through 5 "
                    "sessions after the expected date if none has come; 5% per name, at most 20 "

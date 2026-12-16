@@ -15,7 +15,7 @@ from data.edgar_text import (cfo_stems, cfo_windows, doc_url, is_cfo_departure, 
 from experiments.provider_edgar_v10 import (comment_letter_frame, departure_filings,  # noqa: E402
                                             member_on, release_frame)
 from strategy.library import get_strategy  # noqa: E402
-from strategy.library.edgar_v10 import premium_distance, premium_windows, prior_release  # noqa: E402
+from strategy.library.archive.edgar_v10 import premium_distance, premium_windows, prior_release  # noqa: E402
 
 IDX = pd.bdate_range("2010-01-04", "2012-12-31")
 
