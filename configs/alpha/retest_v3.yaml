@@ -1,0 +1,41 @@
+# Retest of the 19 v3 strategies on the point-in-time universe (docs/research/PASS_STANDARD.md).
+# v3 ran on today's constituents (survivorship-biased); same parameters, now sp500_pit.
+# Re-runs, not new ideas: no later suite lists this one in prior_suites.
+start: "2000-01-01"
+end: null
+dev_end: "2017-12-31"
+holdout_start: "2018-01-01"
+execution_lag: 1
+cost_bps: {sp500: 5.0, sp500_pit: 5.0, sector_etfs: 2.0, spy: 2.0}
+borrow_bps: 50.0
+financing_spread_bps: 100.0
+cost_grid: [0, 2, 5, 10, 20, 40]
+benchmark: buy_hold
+sensitivity: false
+blend: null
+prior_suites: [suite_v3_main, suite_v4_main, suite_v5_main, suite_v6_main, suite_v7_main, suite_v8_main, suite_v9_main]
+configs:
+  - {strategy: buy_hold, reference: true}
+  - {strategy: equal_weight, reference: true}
+  # SPY market timing
+  - {strategy: trend_sma, category: timing}
+  - {strategy: vol_target, category: timing}
+  - {strategy: trend_vol, category: timing}
+  - {strategy: turn_of_month, category: timing}
+  - {strategy: overnight, category: timing}
+  # Sector ETFs and S&P 500 stocks, long-only
+  - {strategy: sector_momentum, category: long_only}
+  - {strategy: sector_trend, category: long_only}
+  - {strategy: momentum, category: long_only}
+  - {strategy: residual_momentum, category: long_only}
+  - {strategy: high_52w, category: long_only}
+  - {strategy: low_vol, category: long_only}
+  - {strategy: momentum_lowvol, category: long_only}
+  - {strategy: ml_ranker, category: long_only}
+  # Market-neutral
+  - {strategy: momentum, params: {long_short: true}, label: momentum_ls, category: market_neutral}
+  - {strategy: low_vol, params: {long_short: true}, label: low_vol_ls, category: market_neutral}
+  - {strategy: ml_ranker, params: {long_short: true}, label: ml_ranker_ls, category: market_neutral}
+  - {strategy: managed_momentum, category: market_neutral}
+  - {strategy: st_reversal, category: market_neutral}
+  - {strategy: pca_stat_arb, category: market_neutral}
