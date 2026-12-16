@@ -33,20 +33,53 @@ def directional_accuracy(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     return float(np.mean(np.sign(y_true) == np.sign(y_pred)))
 
 
+def _strategy_returns(y_true: np.ndarray, y_pred: np.ndarray) -> np.ndarray:
+    """Per-row return of a sign-based long/short strategy."""
+    return np.sign(y_pred) * y_true
+
+
+def _non_overlapping(series: np.ndarray, horizon: int) -> list[np.ndarray]:
+    """Split h-step forward returns into h non-overlapping sub-series.
+
+    Row t of a horizon-h target holds the return from t to t+h, so rows t and
+    t+1 share h-1 days. Compounding or annualising them as if they were
+    independent one-day returns counts every price move ~h times: that is the
+    bug that turned an h=21 AAPL run into "Sharpe 1.51, max drawdown -99.99%".
+    Taking every h-th row (offsets 0..h-1) gives h valid return series.
+    """
+    horizon = max(int(horizon), 1)
+    if horizon == 1:
+        return [series]
+    return [series[k::horizon] for k in range(horizon) if len(series[k::horizon]) > 1]
+
+
+def _sharpe_1d(rets: np.ndarray, periods_per_year: float) -> float:
+    std = float(np.std(rets))
+    if std == 0 or len(rets) < 2:
+        return float("nan")
+    return float(np.mean(rets) / std * np.sqrt(periods_per_year))
+
+
+def _mdd_1d(rets: np.ndarray) -> float:
+    cum = np.cumprod(1.0 + rets)
+    peak = np.maximum.accumulate(np.concatenate([[1.0], cum]))[1:]
+    return float(np.min(cum / peak - 1.0))
+
+
 def sharpe_ratio(y_true: np.ndarray, y_pred: np.ndarray,
-                 annualisation: float = 252.0) -> float:
+                 annualisation: float = 252.0, horizon: int = 1) -> float:
     """Annualised Sharpe of a long/short strategy driven by predictions.
 
     Signal: long (+1) when y_pred > 0, short (-1) otherwise.
-    Strategy daily return: signal * y_true (i.e. y_true is already a return).
-    Designed for next_return targets.
+    y_true holds horizon-step forward returns. For horizon > 1 the metric is
+    computed on non-overlapping sub-series, annualised with
+    ``annualisation / horizon`` periods per year, and averaged across the h
+    possible start offsets.
     """
-    signal = np.sign(y_pred)
-    strategy_ret = signal * y_true
-    std = float(np.std(strategy_ret))
-    if std == 0:
-        return float("nan")
-    return float(np.mean(strategy_ret) / std * np.sqrt(annualisation))
+    subs = _non_overlapping(_strategy_returns(y_true, y_pred), horizon)
+    vals = [_sharpe_1d(s, annualisation / max(horizon, 1)) for s in subs]
+    vals = [v for v in vals if not np.isnan(v)]
+    return float(np.mean(vals)) if vals else float("nan")
 
 
 def oos_r2(y_true: np.ndarray, y_pred: np.ndarray,
@@ -83,32 +116,35 @@ def rank_ic(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     return float(rho) if not np.isnan(rho) else float("nan")
 
 
-def max_drawdown(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+def max_drawdown(y_true: np.ndarray, y_pred: np.ndarray, horizon: int = 1) -> float:
     """Maximum drawdown of the long/short strategy driven by predictions.
 
-    Returns a value ≤ 0; closer to 0 is better.
+    Returns a value <= 0; closer to 0 is better. For horizon > 1 the equity
+    curve is built from non-overlapping h-step returns (see
+    ``_non_overlapping``) and the drawdown is averaged across start offsets.
     References: rpaper_5 (Wang 2025).
     """
-    signal = np.sign(y_pred)
-    strategy_ret = signal * y_true
-    cum = np.cumprod(1.0 + strategy_ret)
-    peak = np.maximum.accumulate(cum)
-    drawdown = (cum - peak) / np.where(peak == 0, 1.0, peak)
-    return float(np.min(drawdown))
+    subs = _non_overlapping(_strategy_returns(y_true, y_pred), horizon)
+    if not subs or len(subs[0]) == 0:
+        return float("nan")
+    return float(np.mean([_mdd_1d(s) for s in subs]))
 
 
 def calmar_ratio(y_true: np.ndarray, y_pred: np.ndarray,
-                 annualisation: float = 252.0) -> float:
+                 annualisation: float = 252.0, horizon: int = 1) -> float:
     """Calmar ratio: annualised strategy return divided by absolute max drawdown.
 
     Higher is better. Penalises large peak-to-trough losses relative to returns.
+    Horizon-aware in the same way as ``sharpe_ratio``.
     References: rpaper_5 (Wang 2025).
     """
-    signal = np.sign(y_pred)
-    strategy_ret = signal * y_true
-    ann_return = float(np.mean(strategy_ret) * annualisation)
-    mdd = max_drawdown(y_true, y_pred)
-    if mdd >= 0:
+    subs = _non_overlapping(_strategy_returns(y_true, y_pred), horizon)
+    if not subs:
+        return float("nan")
+    periods = annualisation / max(horizon, 1)
+    ann_return = float(np.mean([np.mean(s) * periods for s in subs]))
+    mdd = max_drawdown(y_true, y_pred, horizon=horizon)
+    if not mdd < 0:
         return float("nan")
     return float(ann_return / abs(mdd))
 
@@ -219,6 +255,10 @@ def f1_up(y_true: np.ndarray, y_pred: np.ndarray) -> float:
 # Metrics that require y_train context (not computable from y_true/y_pred alone)
 _CONTEXT_METRICS = {"oos_r2"}
 
+# Trading metrics whose value depends on the forecast horizon: y_true rows
+# overlap when horizon > 1, so these must be told the horizon.
+_HORIZON_METRICS = {"sharpe", "max_drawdown", "calmar_ratio"}
+
 _METRIC_FNS: dict = {
     # Regression metrics
     "rmse":                {"fn": rmse,                "task": "regression"},
@@ -249,11 +289,15 @@ _DEFAULT_REGRESSION_METRICS = [
 def compute_metrics(y_true: np.ndarray, y_pred: np.ndarray,
                     metric_names: list[str] | None = None,
                     y_train: np.ndarray | None = None,
-                    task: str = "regression") -> dict:
+                    task: str = "regression",
+                    horizon: int = 1) -> dict:
     """Compute evaluation metrics.
 
     Pass y_train to enable oos_r2 (Campbell-Thompson OOS R² vs. prevailing mean).
     Pass task='classification' to get classification-only default metrics.
+    Pass horizon=h when y_true holds h-step forward returns: the trading
+    metrics (sharpe, max_drawdown, calmar_ratio) then use non-overlapping
+    returns instead of compounding overlapping ones.
     """
     if metric_names is None:
         if task == "classification":
@@ -272,6 +316,8 @@ def compute_metrics(y_true: np.ndarray, y_pred: np.ndarray,
         fn = entry["fn"]
         if name in _CONTEXT_METRICS:
             result[name] = fn(y_true, y_pred, y_train)
+        elif name in _HORIZON_METRICS:
+            result[name] = fn(y_true, y_pred, horizon=horizon)
         else:
             result[name] = fn(y_true, y_pred)
     return result

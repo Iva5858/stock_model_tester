@@ -239,7 +239,7 @@ def run_experiment(config_path: str | Path, dry_run: bool = False,
     # Use probabilities for classification metrics when available; binary preds otherwise
     y_for_metrics = y_proba if (model_task == "classification" and y_proba is not None) else y_pred
     metrics = compute_metrics(y_true, y_for_metrics, metric_names, y_train=y_train_ctx,
-                              task=model_task)
+                              task=model_task, horizon=feat_config.horizon)
     metrics["cv_method"] = cv_method
 
     elapsed = time.time() - t0

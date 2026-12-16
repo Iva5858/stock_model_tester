@@ -28,10 +28,16 @@ class Backtester:
         dates: pd.DatetimeIndex,
         cost_model: BaseCostModel,
         initial_capital: float = 100_000.0,
+        horizon: int = 1,
     ):
-        self._y_true = y_true
-        self._y_pred = y_pred
-        self._dates = dates
+        # Row t of an h-step target is the return from t to t+h, so adjacent
+        # rows overlap. Trade only every h-th row: hold each position for its
+        # full horizon. That gives a real, non-overlapping equity curve.
+        step = max(int(horizon), 1)
+        self._horizon = step
+        self._y_true = np.asarray(y_true, dtype=float)[::step]
+        self._y_pred = np.asarray(y_pred, dtype=float)[::step]
+        self._dates = pd.DatetimeIndex(dates)[::step]
         self._cost_model = cost_model
         self._initial_capital = initial_capital
 
@@ -55,13 +61,14 @@ class Backtester:
             prev_pos = pos
 
         turnover = trades / n if n > 0 else 0.0
+        periods_per_year = 252.0 / self._horizon
 
         def _equity(rets: np.ndarray) -> np.ndarray:
             return self._initial_capital * np.cumprod(1.0 + rets)
 
         def _sharpe(rets: np.ndarray) -> float:
             std = float(np.std(rets))
-            return float(np.mean(rets) / std * np.sqrt(252)) if std > 0 else float("nan")
+            return float(np.mean(rets) / std * np.sqrt(periods_per_year)) if std > 0 else float("nan")
 
         def _mdd(rets: np.ndarray) -> float:
             cum = np.cumprod(1.0 + rets)
@@ -71,7 +78,7 @@ class Backtester:
 
         def _calmar(rets: np.ndarray) -> float:
             mdd = _mdd(rets)
-            ann_ret = float(np.mean(rets) * 252)
+            ann_ret = float(np.mean(rets) * periods_per_year)
             return ann_ret / abs(mdd) if mdd < 0 else float("nan")
 
         gross_eq = _equity(gross_rets)
