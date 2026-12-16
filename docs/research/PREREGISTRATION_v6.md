@@ -44,3 +44,14 @@ Logged before any v6 holdout result was produced.
 2. **Macro lag:** a value observed on date d is first used at the first session strictly after d. If several observations fall before one session, the latest wins. Forward fill is limited to 5 sessions; with a staler series no target is emitted, so the book holds.
 3. **`credit_timing`, moving average and ties:** the 126-session average is over panel sessions of the lagged series and includes today. A spread **at or below** the average is risk-on.
 4. **`vrp_timing`, inputs and median:** uses that day's VIX close (the `vix_term` provider, which forward-fills up to 3 sessions) and SPY close-to-close log returns over a full 21-session window. The median is expanding, needs 756 valid values, and includes the current day. Risk-on means VRP is strictly above it. Rebalances happen on the first session of each month after the panel's first month.
+5. **`sue_drift`, EPS "as first reported":** each fiscal quarter takes the value from the earliest filing that reports it (10-Q or 10-K; amendments only if they are the earliest source; 8-K facts are excluded). Quarters are 80–100-day durations and years 350–380 days. Where a quarter has no diluted EPS, basic EPS is used for that quarter.
+6. **`sue_drift`, Q4:** Q4 = FY − Q1 − Q2 − Q3 only when no three-month Q4 had been filed by then. A derived Q4 is usable from the latest of the four filing dates. Restated inputs can make a derived Q4 noisy; that is accepted, not cleaned.
+7. **`sue_drift`, SUE details:**
+   - EPS is split-adjusted with splits after each filing date.
+   - The std is over the seasonal differences of quarters q−1 … q−8 (current excluded; ddof=1); a zero std gives NaN.
+   - Quarters are matched by period end ±20 days.
+   - Only values filed by quarter q's filing date are used.
+   - The latest fiscal quarter governs: a NaN latest quarter means no SUE.
+   - The 120-day staleness runs from the filing date, inclusive.
+8. **`payout_yield`:** only the three pre-registered cash-flow tags are used, each with an annual (300–400 day) duration. The fiscal year end is the latest Assets date in the filing. Amendment and staleness rules follow v4 deviation 9. Market cap uses the v4 split-safe method with its $100M–$10T bounds. Before XBRL coverage (2010–11) both books hold cash.
+9. **Dev sanity numbers seen before the run** (allowed by protocol; development period only): `sue_drift` dev Sharpe 1.00 (2010-11 → 2017), `payout_yield` 1.07 (2010-03 → 2017). Both periods are short and fall in a bull market. No 2018+ number was computed.
