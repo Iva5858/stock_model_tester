@@ -2,7 +2,7 @@
 
 Status after suites v3–v8: 189 backtested trials plus 2 forward-only news strategies, no out-of-sample pass. Four near-misses (none from v8) are being paper-traded (see [STRATEGIES.md](STRATEGIES.md)). Public daily-price anomalies on large US stocks are heavily arbitraged.
 
-The ideas below are ordered by how plausibly they lead somewhere new, *given what this framework already does well*: point-in-time data, pre-registration, honest costs, and a live pipeline. Every one plugs in through an existing registry, so the "integration" column names the registry it uses.
+The concrete, paper-by-paper idea backlog (what is in suite v9, the next free-data candidates, LLM forward tests, paid-data ideas) is in [research/IDEAS.md](research/IDEAS.md). The themes below are ordered by how plausibly they lead somewhere new, *given what this framework already does well*: point-in-time data, pre-registration, honest costs, and a live pipeline. Every one plugs in through an existing registry, so the "integration" column names the registry it uses.
 
 ## 1. Better data, same research loop (highest value)
 
