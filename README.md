@@ -28,17 +28,18 @@ Lessons from the full suite ([FINDINGS.md](docs/research/FINDINGS.md)):
 - **Costs kill fast strategies:** PCA stat-arb has a 0.89 *gross* Sharpe but breaks even at 4 bps one-way; the overnight anomaly breaks even at 1 bp.
 - **Multiple testing:** with 156 variants tried, the best Sharpe expected from luck alone is about 1.1, and nothing clears it (Deflated Sharpe Ratio, Bailey & López de Prado 2014).
 
-### Suites v4 and v5: pre-registered, point-in-time universe
+### Suites v4–v6: pre-registered, point-in-time universe
 
-Twenty more ideas had their rules, parameters and pass criteria written down before any code ran ([v4](docs/research/PREREGISTRATION_v4.md), [v5](docs/research/PREREGISTRATION_v5.md)). Each was evaluated once on the 2018+ holdout ([v4 results](docs/research/RESULTS_v4.md), [v5 results](docs/research/RESULTS_v5.md)). **None passed genuinely.**
+Twenty-four more ideas had their rules, parameters and pass criteria written down before any code ran ([v4](docs/research/PREREGISTRATION_v4.md), [v5](docs/research/PREREGISTRATION_v5.md), [v6](docs/research/PREREGISTRATION_v6.md)). Each was evaluated once on the 2018+ holdout ([v4 results](docs/research/RESULTS_v4.md), [v5 results](docs/research/RESULTS_v5.md), [v6 results](docs/research/RESULTS_v6.md)). **None passed genuinely.**
 
 - **Best development strategy decayed out of sample:** `quality_value` had a development Sharpe of 1.19 and a holdout Sharpe of 0.39.
-- **Near misses** (both go to paper trading, not tuning):
+- **Near misses** (all go to paper trading, not tuning):
   - `dividend_increase`: Sharpe 0.61 vs SPY's 0.59, but alpha t = 1.5.
   - `corr_timing`: ties SPY's Sharpe with a smaller drawdown.
-- **176 trials in total.** The luck bar for the best development Sharpe is 1.09.
+  - `credit_timing` (v6): Sharpe 0.59 vs 0.59, max drawdown −22% vs −34%. It formally passes the timing rule, but by 0.002 Sharpe.
+- **180 trials in total.** The luck bar for the best development Sharpe is 1.10.
 
-See [FINDINGS §6–7](docs/research/FINDINGS.md).
+See [FINDINGS §6–9](docs/research/FINDINGS.md).
 
 ### Single-stock forecasting (v1/v2)
 
@@ -537,10 +538,16 @@ trading/
   - Every phase runs at most once per day.
 - **Records.** State is written atomically, and every decision goes to a JSONL journal. Deposits and withdrawals go to a reserve so they are never read as gains or losses.
 
+**Slack / Discord notifications** (`trading/deploy/notify.py`). Put an incoming-webhook URL in `TRADING_ALERT_WEBHOOK` in `.secrets.env`; Slack or Discord is detected from the URL.
+- **Alerts:** an aborted run, rejected orders, a stop or circuit-breaker action. Each distinct alert is sent at most once a day.
+- **Digests:** after the pre-close, the orders sent for each account; after the close, each account's equity and day P&L.
+- `python -m trading.deploy.main notify-test` sends a test message.
+
 ```bash
 cp trading/deploy/.secrets.env.example trading/deploy/.secrets.env   # add Alpaca *paper* keys
 python -m trading.deploy.main run --phase pre-close --dry-run --force-time   # see the orders it would send
 python -m trading.deploy.main backtest-risk          # overlay vs none, development period
+python -m trading.deploy.main notify-test            # check the Slack / Discord webhook
 trading/deploy/install_launchd.sh install            # run every 5 min on this Mac (job decides what is due)
 python -m trading.deploy.main status | kill on | kill off | flow --amount -500
 ```

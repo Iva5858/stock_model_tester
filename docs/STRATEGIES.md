@@ -2,7 +2,7 @@
 
 A living reference for every **active** strategy in the registry: what it is, how it trades, why it might work, what the evidence says and where it stands now. `python run.py alpha list` shows the same set; `--all` adds the archived ones.
 
-**Honest status (2026-12-16):** across suites v3–v5 (176 trials), **no strategy has passed out of sample.** Three near-misses (`dividend_increase`, `corr_timing`, `trend_vol_panic`) are being **forward paper-traded** with no real money. Nothing here is evidence that a strategy beats SPY.
+**Honest status (2026-12-16):** across suites v3–v6 (180 trials), **no strategy has passed out of sample** in any meaningful sense. `credit_timing` (v6) formally passed the timing rule, but by 0.002 Sharpe. Four near-misses (`dividend_increase`, `corr_timing`, `trend_vol_panic`, `credit_timing`) are being **forward paper-traded** with no real money. Nothing here is evidence that a strategy beats SPY.
 
 ## How strategies are evaluated
 
@@ -16,13 +16,13 @@ A living reference for every **active** strategy in the registry: what it is, ho
 | Universe | v3 stock strategies ran on `sp500` (today's members, entered at "date added"; **survivorship-biased**). v4/v5 ran on `sp500_pit` (point-in-time membership since 1996, removed names included where free prices exist). SPY and sector-ETF strategies have no survivorship bias. |
 | Pre-registration | v4, v5 and v6 rules, parameters and pass criteria are written down before coding ([v4](research/PREREGISTRATION_v4.md), [v5](research/PREREGISTRATION_v5.md), [v6](research/PREREGISTRATION_v6.md)). v3 was not pre-registered. Changes after results are "Deviations" and count as extra trials. |
 | Pass criteria (v4+) | **Long-only stock:** holdout alpha vs `equal_weight`, Newey-West t ≥ 2.0, **and** Sharpe above SPY's. **SPY timing:** Sharpe above SPY's **and** max drawdown no worse than SPY's. **Market-neutral:** Sharpe ≥ 0.5 and PSR ≥ 0.95. A pass with development Deflated Sharpe < 0.5 is only "promising, not established". |
-| Multiple testing | 176 trials (v3 156 + v4 13 + v5 7). The best development Sharpe expected from luck alone is **1.09**. |
+| Multiple testing | 180 trials (v3 156 + v4 13 + v5 7 + v6 4). The best development Sharpe expected from luck alone is **1.10**. |
 
 Benchmark on the holdout: SPY Sharpe 0.59, CAGR 12.9%, max drawdown −34%.
 
 ## Summary
 
-Dev / holdout numbers come from `results/alpha/suite_v{3,4,5}_main/configs/<label>/metrics.json`. The suite is in brackets; v3 stock numbers are on the biased `sp500` universe and marked †.
+Dev / holdout numbers come from `results/alpha/suite_v{3,4,5,6}_main/configs/<label>/metrics.json`. The suite is in brackets; v3 stock numbers are on the biased `sp500` universe and marked †.
 
 | Strategy | Category | Universe | Rebalance | Dev Sharpe | Holdout Sharpe | Holdout max DD | Status |
 |---|---|---|---|---:|---:|---:|---|
@@ -31,6 +31,8 @@ Dev / holdout numbers come from `results/alpha/suite_v{3,4,5}_main/configs/<labe
 | `combo` | Combo | SPY + sp500_pit | when any component rebalances | – | – | – | **Paper trading (Alpaca paper)**; no backtest in any suite |
 | `trend_vol_panic` | SPY timing | SPY | daily, banded | 0.39 [v4] | 0.71 | −31% | **Near-miss, paper trading.** Formal pass does not count (holdout-informed) |
 | `corr_timing` | SPY timing | SPY (signal from sp500_pit) | monthly | 0.43 [v5] | 0.59 | −30% | **Near-miss, paper trading.** Ties SPY's Sharpe |
+| `credit_timing` | SPY timing | SPY (signal from FRED BAA10Y) | daily, on change | 0.41 [v6] | 0.59 | −22% | **Near-miss, paper trading (shadow only).** Formal pass by 0.002 Sharpe; DSR 0.00 |
+| `vrp_timing` | SPY timing | SPY | monthly | 0.60 [v6] | 0.54 | −34% | Failed |
 | `vol_target` | SPY timing | SPY | daily, banded | 0.39 [v3] | 0.57 | −20% | Failed to beat SPY; kept (building block, risk control) |
 | `trend_vol` | SPY timing | SPY | daily, banded | 0.63 [v3] | 0.46 | −18% | Failed; kept (building block of `trend_vol_panic`) |
 | `panic_buyer` | SPY timing | SPY | on change | 0.28 [v4] | 0.63 | −43% | Failed (drawdown); holdout-informed; kept (panic rule reference) |
@@ -53,6 +55,8 @@ Dev / holdout numbers come from `results/alpha/suite_v{3,4,5}_main/configs/<labe
 | `earnings_season` | Long-only stock | sp500_pit | on change (daily) | 0.29 [v5] | 0.40 | −35% | Failed (115× turnover) |
 | `overnight_momentum` | Long-only stock | sp500_pit | monthly | 0.51 [v5] | 0.38 | −36% | Failed |
 | `volume_shock` | Long-only stock | sp500_pit | weekly | 0.42 [v5] | 0.33 | −43% | Failed (73× turnover) |
+| `payout_yield` | Long-only stock | sp500_pit | monthly | 1.07 [v6] | 0.50 | −49% | Failed (alpha t = 0.4); dev-to-holdout decay |
+| `sue_drift` | Long-only stock | sp500_pit | monthly | 1.00 [v6] | 0.44 | −38% | Failed (alpha t = −0.2); dev-to-holdout decay |
 
 **Market-neutral:** none active. Every long-short strategy had a holdout Sharpe below 0.30 and was archived. The `long_short=True` settings of `momentum`, `low_vol` and `ml_ranker` still exist as parameters (v3 holdout −0.14, −0.52, 0.22).
 
@@ -70,7 +74,7 @@ Common conventions in the rules below:
 - **How it trades:** Each component generates its own targets, which are held between its rebalances. Combined target = Σ weight × component target. A combined row is emitted whenever any component rebalances. The book starts only once every component has a target. Positions in the same name net out; SPY appears in all three components. A component that did not rebalance is reset from its drifted weights to its last target, so turnover is slightly higher than running the books separately. Weights must sum to 1, and components must be close-to-close.
 - **Why it might work:** Forecast combination with weights fixed in advance usually beats picking one model, because it diversifies estimation error (Timmermann 2006; rpaper_1, Turgay 2025). The three components trade different mechanisms: dividend drift, correlation risk premium, and trend/volatility with a panic override.
 - **Evidence:** None in the pre-registered suites. A combo backtest now would be post-holdout, because the components were picked from holdout results. Forward paper results are the only valid test.
-- **Status / deployment:** `trading/deploy/accounts/alpaca_paper_nearmiss.yaml` is an **Alpaca PAPER** account trading a $50k sleeve of a $100k paper account. Each component also runs alone in a local simulated "shadow" account ($50k sleeve, the same as the Alpaca account so whole-share rounding is comparable; filled at official closes, no broker): `shadow_dividend_increase.yaml`, `shadow_corr_timing.yaml` and `shadow_trend_vol_panic.yaml`. All four accounts apply the production risk overlay, which was **not** part of the pre-registered backtests:
+- **Status / deployment:** `trading/deploy/accounts/alpaca_paper_nearmiss.yaml` is an **Alpaca PAPER** account trading a $50k sleeve of a $100k paper account. Each component also runs alone in a local simulated "shadow" account ($50k sleeve, the same as the Alpaca account so whole-share rounding is comparable; filled at official closes, no broker): `shadow_dividend_increase.yaml`, `shadow_corr_timing.yaml` and `shadow_trend_vol_panic.yaml`. `shadow_credit_timing.yaml` (v6) runs alone and is not part of the combo, whose weights were fixed before v6. All five accounts apply the production risk overlay, which was **not** part of the pre-registered backtests:
   - 15% per-name stop with a 21-session re-entry cooldown;
   - 10% per-name cap, with SPY and the sector ETFs exempt;
   - 25% drawdown breaker (21 sessions in cash), 5% daily-loss halt, 30% catastrophic stop;
@@ -121,6 +125,24 @@ All trade only the SPY column (T-bills otherwise), so they have no survivorship 
 - **Why it might work:** Average correlation is a priced risk. High correlation means less diversification is available, so investors demand, and later earn, higher market returns (Pollet & Wilson 2010).
 - **Evidence:** Dev 0.43; holdout 0.59 (equal to SPY), max DD −30% vs −34%, about 0.8× turnover a year. **FAIL**, because the rule needs Sharpe *above* SPY's. Pre-registered in v5 before any v4 result was seen.
 - **Status:** Near-miss, paper trading (in `combo` and in its shadow account). Not to be tuned.
+
+### `credit_timing` — near-miss, paper trading (shadow only)
+- **What:** Full SPY exposure while corporate credit spreads are calm; half exposure when they are widening.
+- **How it trades:**
+  - Daily, read the Baa − 10-year Treasury spread (FRED `BAA10Y`), lagged one session.
+  - SPY 1.0 when the spread is at or below its 126-session moving average, else 0.5 SPY / 0.5 T-bills.
+  - Trades only when the state changes (about 4× turnover a year in the holdout).
+  - The pre-registered series was the high-yield OAS, which FRED only serves from 2023, so BAA10Y substitutes (v6 deviation 1).
+- **Why it might work:** Credit markets price default risk sooner than equities. Widening spreads lead recessions and equity weakness (Gilchrist & Zakrajšek 2012; Philippon 2009).
+- **Evidence:** Dev 0.41 (SPY 0.30 in the same window). Holdout Sharpe 0.592 vs SPY 0.590, max DD −22% vs −34%, volatility 13.4% vs 19.1%. The v6 rule ("Sharpe above SPY, drawdown no worse") is met, but the gap is noise: 95% CI [0.00, 1.23], dev DSR 0.00. The real effect is a smaller drawdown, not a better Sharpe.
+- **Status:** Near-miss, paper trading in `shadow_credit_timing.yaml` ($50k simulated). Not added to `combo` (fixed before v6). Not to be tuned.
+
+### `vrp_timing`
+- **What:** Full SPY exposure when the variance risk premium is high; half exposure otherwise.
+- **How it trades:** Monthly, VRP = (VIX/100)² − realised variance of SPY over the last 21 sessions (annualised). SPY 1.0 when VRP is above its expanding median (at least 756 sessions), else 0.5 SPY / 0.5 T-bills.
+- **Why it might work:** A high VRP means investors pay a lot for crash insurance, which predicts 1–6-month equity returns (Bollerslev, Tauchen & Zhou 2009).
+- **Evidence:** Dev 0.60; holdout 0.54 vs SPY 0.59, max DD −34% (the same as SPY). **FAIL.**
+- **Status:** Failed; kept (holdout above 0.30, so not archived).
 
 ### `vol_target`
 - **What:** Scales SPY exposure to aim for a constant 15% annual volatility.
@@ -324,20 +346,19 @@ All of these face the survivorship test: on the holdout they must beat `equal_we
 - **Evidence:** v5: dev 0.42, holdout 0.33, max DD −43%. Alpha vs equal weight t = −1.2, so it **FAILS**.
 - **Status:** Failed; kept (holdout ≥ 0.30, only just).
 
----
+### `payout_yield`
+- **What:** Top decile by net payout yield from SEC filings.
+- **How it trades:** Monthly. (Dividends + buybacks − share issuance) from the latest 10-K XBRL filing ÷ market cap. Usable only after the filing date; stale after 18 months. Top decile of eligible `sp500_pit` names, equal weight.
+- **Why it might work:** Total net payout predicts returns better than dividend yield alone (Boudoukh, Michaely, Richardson & Roberts 2007).
+- **Evidence:** Dev 1.07 (the luck bar is 1.10); holdout 0.50, max DD −49%, alpha vs equal weight t = 0.4. **FAIL.** The development window starts when XBRL filings begin, so it is short and excludes 2008.
+- **Status:** Failed; kept.
 
-## Pending: pre-registered v6, not yet tested
-
-Rules are fixed in [PREREGISTRATION_v6.md](research/PREREGISTRATION_v6.md) (written 2026-12-16, before any v6 code). None is a variant of a tested strategy or near-miss. `credit_timing` and `vrp_timing` are implemented; `sue_drift` and `payout_yield` are being built. Trial count after v6: 180. Results: **TBD**.
-
-| Strategy | Category | Rule (fixed) | Why (paper) | Result |
-|---|---|---|---|---|
-| `credit_timing` | SPY timing | Daily. Baa−10y credit spread (FRED `BAA10Y`, lagged one session; the pre-registered high-yield OAS is not available on FRED before 2023, see v6 deviation 1). SPY 1.0 when the spread ≤ its 126-session moving average, else 0.5 SPY / 0.5 T-bills. Trades on changes only. | Widening credit spreads lead equity weakness and recessions (Gilchrist & Zakrajšek 2012; Philippon 2009) | TBD |
-| `vrp_timing` | SPY timing | Monthly. VRP = (VIX/100)² − (252/21) × Σ of squared daily SPY log returns over 21 sessions. SPY 1.0 when VRP is above its expanding median (≥ 756 sessions), else 0.5. | The variance risk premium predicts 1–6-month equity returns (Bollerslev, Tauchen & Zhou 2009) | TBD |
-| `sue_drift` | Long-only stock | Monthly. SUE = (EPS_q − EPS_{q−4}) / std of the last 8 seasonal differences (at least 4), from XBRL quarterly diluted EPS. Usable after filing; stale after 120 days. Top decile, equal weight. | Post-earnings drift on standardised unexpected earnings (Bernard & Thomas 1989; Livnat & Mendenhall 2006) | TBD |
-| `payout_yield` | Long-only stock | Monthly. (Dividends + buybacks − issuance proceeds) from the latest 10-K ÷ market cap. Usable after filing; stale after 18 months. Top decile, equal weight. | Net payout yield beats dividend yield as a predictor (Boudoukh, Michaely, Richardson & Roberts 2007) | TBD |
-
-Pass criteria are the same as v4/v5. A pass leads only to forward paper trading.
+### `sue_drift`
+- **What:** Top decile by standardised unexpected earnings (post-earnings drift).
+- **How it trades:** Monthly. SUE = (EPS this quarter − EPS four quarters ago) ÷ standard deviation of the last 8 such differences (at least 4), from XBRL diluted EPS. Usable after the filing; stale after 120 days. Top decile, equal weight.
+- **Why it might work:** Prices under-react to earnings news and drift in its direction for months (Bernard & Thomas 1989; Livnat & Mendenhall 2006).
+- **Evidence:** Dev 1.00; holdout 0.44, max DD −38%, alpha t = −0.2. **FAIL.** The same short XBRL development window as `payout_yield`, and the same decay as `quality_value`.
+- **Status:** Failed; kept.
 
 ---
 
@@ -364,4 +385,4 @@ Rule (FINDINGS [§8](research/FINDINGS.md#8-archive)): a strategy is archived if
 
 ## Maintenance
 
-Update this file **in the same commit** as any strategy change: a strategy is added, archived, re-tested (new suite or deviation), or deployed or undeployed in `trading/deploy/accounts/`. Take numbers only from `results/alpha/suite_*/configs/<label>/metrics.json` or the `docs/research/RESULTS*.md` reports, and keep the summary table, the per-strategy section and the archive table consistent. When v6 runs, move its rows from "Pending" into the right category with dev and holdout numbers and verdicts.
+Update this file **in the same commit** as any strategy change: a strategy is added, archived, re-tested (new suite or deviation), or deployed or undeployed in `trading/deploy/accounts/`. Take numbers only from `results/alpha/suite_*/configs/<label>/metrics.json` or the `docs/research/RESULTS*.md` reports, and keep the summary table, the per-strategy section and the archive table consistent. Future suites: list pre-registered strategies under a "Pending" heading until they run, then move them into their category with dev and holdout numbers and verdicts.

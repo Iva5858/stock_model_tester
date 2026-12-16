@@ -156,6 +156,23 @@ They are candidates for **forward paper trading** through `trading/`, where ever
 - `alpha list` hides them unless you pass `--all`.
 - The long-short settings of `momentum`, `low_vol` and `ml_ranker` (holdout −0.14, −0.52, 0.22) are parameters of strategies that remain active for their long-only versions.
 
+## 9. Suite v6 (pre-registered, new data sources)
+
+Four mechanisms that use data the earlier suites never touched: FRED credit spreads, the variance risk premium, and SEC XBRL quarterly filings. Rules are in [PREREGISTRATION_v6.md](PREREGISTRATION_v6.md), with 9 logged deviations. The full report is in [RESULTS_v6.md](RESULTS_v6.md).
+
+| Strategy | Dev Sharpe | Holdout Sharpe | Holdout max DD | Verdict |
+|---|---:|---:|---:|---|
+| credit_timing | 0.41 | 0.59 (SPY 0.59) | −22% (SPY −34%) | Formal pass on the timing rule; in substance a near-miss |
+| vrp_timing | 0.60 | 0.54 | −34% | Fail |
+| payout_yield | 1.07 | 0.50 | −49% | Fail (alpha vs equal weight t = 0.4) |
+| sue_drift | 1.00 | 0.44 | −38% | Fail (alpha t = −0.2) |
+
+**credit_timing passes on a technicality.** Its holdout Sharpe is 0.592 against SPY's 0.590, a gap far inside the noise (95% CI [0.00, 1.23]). Its development DSR is 0.00. It also uses BAA10Y instead of the pre-registered high-yield OAS (deviation 1). What it does show is a cut in drawdown, −22% vs −34%, with about 70% of SPY's volatility. That is the same profile as `corr_timing`: market-like risk-adjusted return with a smaller worst case. It goes to forward paper trading in its own shadow account. It will not be tuned.
+
+**The two XBRL strategies show the same decay as `quality_value`.** Both had development Sharpes above 1.0 (1.00 and 1.07), close to the luck bar of 1.10, and both lost half of it out of sample with no alpha. Their development window starts when XBRL filings begin, so it is short and has no 2008. That makes the development numbers even less reliable than usual.
+
+**Running total:** 180 trials across v3–v6. The luck bar for the best development Sharpe is 1.10. Still no strategy has out-of-sample evidence of beating SPY's Sharpe after costs. Three timing rules (`corr_timing`, `credit_timing`, `trend_vol_panic`) match it with smaller drawdowns.
+
 ## References
 
 Avellaneda & Lee (2010); Bailey & López de Prado (2012, 2014); Barroso & Santa-Clara (2015); Blitz, Huij & Martens (2011); Faber (2007); Frazzini & Pedersen (2014); George & Hwang (2004); Goyal & Welch (2008); Gu, Kelly & Xiu (2020); Jegadeesh & Titman (1993); McLean & Pontiff (2016); Moreira & Muir (2017); Moskowitz, Ooi & Pedersen (2012); Politis & Romano (1994). Full citations sit next to each strategy in `python run.py alpha list` and in RESULTS.md.
