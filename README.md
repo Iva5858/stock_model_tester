@@ -562,6 +562,8 @@ trading/deploy/install_launchd.sh install            # run every 5 min on this M
 python -m trading.deploy.main status | kill on | kill off | flow --amount -500
 ```
 
+Branches, local CI, the deploy checkout and the VM plan: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
 On a cloud VM: `docker build -f trading/deploy/Dockerfile -t trader .`, then run it with `--env-file trading/deploy/.secrets.env` and a volume for `trading/state` (the container runs the `daemon` loop).
 
 ## Adding New Components

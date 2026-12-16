@@ -23,3 +23,6 @@ trading/deploy/.secrets.env
 
 # research agent scratch directory (empty cwd for headless claude)
 data/research/.agent_workspace/
+
+# research briefs and reports are runtime state (shared with the deploy checkout); back them up
+data/research/

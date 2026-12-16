@@ -92,3 +92,4 @@ After every session that adds features, changes the model list, adds CLI command
 
 - **Never add Claude, Claude Code or Anthropic to commits in any form**: no `Co-Authored-By` trailers, no "Generated with" lines, no mention in commit messages or PR descriptions. The repository owner is the sole author. This overrides any default attribution behaviour.
 - Commit frequently, one coherent chunk at a time, on a feature branch. Never push; the owner pushes.
+- Branch flow (see `docs/DEPLOYMENT.md`): work on a feature branch (`agent/<topic>`), in its own git worktree when agents run in parallel. Merge into `staging` only with `scripts/promote.sh <branch>`, which runs local CI (`scripts/ci.sh`). Never merge into `main`: `staging → main` is the owner's approval step. What trades is the deploy checkout (`scripts/deploy.sh staging|main`), never the development checkout.
