@@ -29,7 +29,7 @@ DEADLINES = {                      # phase -> (state key, deadline as minutes af
 BRIEF_DEADLINES = {"morning": dt.time(9, 5), "midday": dt.time(14, 55)}
 AWAKE_WINDOW = (dt.time(5, 30), dt.time(17, 0))
 MAX_GAP = dt.timedelta(minutes=20)
-NEWS_STRATEGIES = {"news_regime"}
+NEWS_STRATEGIES = {"news_regime", "news_movers"}
 #: skips that are aborts needing a look (the others are normal: "too early", "already ran today", ...)
 ABORT_SKIPS = ("order check failed", "stale data", "too late", "did not cancel", "blocked", "mismatch")
 
@@ -43,6 +43,16 @@ def _state(cfg) -> dict:
         return json.loads((Path(cfg.state_dir) / cfg.account_name / "state.json").read_text())
     except Exception:
         return {}
+
+
+def inception(cfg) -> dt.datetime | None:
+    """When the account first ran (first journal entry); None if it never has.
+    Deadlines before this moment are not "missed": the account did not exist yet."""
+    try:
+        with (Path(cfg.state_dir) / cfg.account_name / "journal.jsonl").open() as f:
+            return dt.datetime.fromisoformat(json.loads(f.readline())["ts"])
+    except Exception:
+        return None
 
 
 def uses_briefs(cfgs) -> bool:
@@ -79,13 +89,23 @@ def check(now: dt.datetime, cfgs: list, is_session, briefs_dir: Path = Path("dat
         st = _state(cfg)
         if st.get("retired") or Path(cfg.checks.kill_switch_file).exists():
             continue
+        born = inception(cfg)
+        if born is None:                       # never ran: failures surface as "run failed" alerts
+            continue
         for phase in cfg.schedule.phases:
             key, anchor, plus = DEADLINES[phase]
-            if now >= _at(today, anchor, plus) and st.get(key) != str(today):
+            due = _at(today, anchor, plus)
+            if due < born:
+                continue
+            if now >= due and st.get(key) != str(today):
                 alerts.append(f"[{cfg.account_name}] {phase.replace('_', '-')} did not run today "
                               f"(due by {_at(today, anchor, plus):%H:%M} ET)")
-    if uses_briefs(cfgs):
+    news_born = [b for b in (inception(c) for c in cfgs if c.strategy.name in NEWS_STRATEGIES) if b]
+    if uses_briefs(cfgs) and news_born:
+        started = min(news_born)
         for kind, deadline in BRIEF_DEADLINES.items():
+            if _at(today, deadline) < started:
+                continue
             if now.time() >= deadline and not (briefs_dir / f"{today}_{kind}.json").exists():
                 alerts.append(f"[research] {kind} brief missing for {today} (due by {deadline:%H:%M} ET); "
                               "the news account trades on the previous brief or goes to cash")

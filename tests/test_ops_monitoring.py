@@ -37,6 +37,8 @@ def write_state(c, **state):
     d = Path(c.state_dir) / c.account_name
     d.mkdir(parents=True, exist_ok=True)
     (d / "state.json").write_text(json.dumps(state))
+    if not (d / "journal.jsonl").exists():            # the account has been running for a while
+        journal(c, {"ts": "2026-12-01T09:00:00", "event": "cash_flow"})
 
 
 def journal(c, *recs):
@@ -320,3 +322,23 @@ def test_trader_post_close_reports_date_and_spy(tmp_path):
     assert res["date"] == str(WED) and res["spy_close"] == 690.5
     rec = [json.loads(x) for x in (Path(c.state_dir) / "t" / "journal.jsonl").read_text().splitlines()]
     assert rec[-1]["event"] == "post_close" and rec[-1]["spy_close"] == 690.5
+
+
+def test_watchdog_ignores_deadlines_before_the_account_or_research_existed(tmp_path):
+    """Day one: accounts and the research agent set up at 13:30 must not report the
+    morning pre-open or morning brief as missed; from the next day they count."""
+    n = cfg(tmp_path, "n", strategy="news_regime", phases=("pre_open", "pre_close", "post_close"))
+    d = Path(n.state_dir) / n.account_name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "state.json").write_text(json.dumps({}))
+    journal(n, {"ts": f"{WED}T13:36:00", "event": "pre_close_dry_run"})
+    briefs = tmp_path / "briefs"
+    briefs.mkdir()
+    t = dt.datetime.combine(WED, dt.time(14, 20))
+    assert wd.check(t, [n], weekdays, briefs, tmp_path / "hb1") == []
+    nxt = WED + dt.timedelta(days=1)
+    out = wd.check(dt.datetime.combine(nxt, dt.time(9, 40)), [n], weekdays, briefs, tmp_path / "hb2")
+    assert any("pre-open did not run" in x for x in out) and any("morning brief missing" in x for x in out)
+    never = cfg(tmp_path, "never")                      # never ran at all: no missed-phase alerts
+    assert wd.check(dt.datetime.combine(nxt, dt.time(17, 30)), [never], weekdays, briefs,
+                    tmp_path / "hb3") == []
