@@ -166,11 +166,19 @@ def test_ladder_stats_known_distribution():
 
 
 def test_ladder_stats_tails_zero_bound_and_missing_strike():
-    st = ladder_stats([0.25, 0.50], [0.8, 0.3], current=0.25)    # mass above top -> top + 0.25
-    assert st["exp_rate"] == pytest.approx(0.2 * 0.25 + 0.5 * 0.50 + 0.3 * 0.75)
-    assert st["p_cut"] == 0.0 and st["p_hike"] == pytest.approx(0.8)
+    st = ladder_stats([0.25, 0.50, 0.75], [0.92, 0.3, 0.05], current=0.25)   # tails lumped at the ends
+    assert st["exp_rate"] == pytest.approx(0.08 * 0.25 + 0.62 * 0.50 + 0.25 * 0.75 + 0.05 * 1.00)
+    assert st["p_cut"] == 0.0 and st["p_hike"] == pytest.approx(0.92)
     st = ladder_stats([5.50, 5.75], [0.5, 0.1], current=5.50)    # no 5.25 strike: p_cut unknown
     assert np.isnan(st["p_cut"]) and st["p_hike"] == pytest.approx(0.5)
+
+
+def test_ladder_stats_incomplete_ladder_gives_no_expected_rate():
+    assert np.isnan(ladder_stats([4.00, 4.25], [0.05, 0.04], 4.0)["exp_rate"])        # mass below lowest
+    assert np.isnan(ladder_stats([3.0, 3.25], [0.95, 0.6], 3.0)["exp_rate"])          # mass above highest
+    assert np.isnan(ladder_stats([3.0, 3.75, 4.0], [0.95, 0.3, 0.02], 3.5)["exp_rate"])  # 0.65 hidden in a gap
+    st = ladder_stats([3.0, 3.25, 3.75, 4.0], [0.95, 0.9, 0.85, 0.02], 3.5)            # gap holds only 0.05
+    assert np.isfinite(st["exp_rate"]) and st["p_hike"] == pytest.approx(np.nan, nan_ok=True)
 
 
 def test_settled_rate():
@@ -220,7 +228,7 @@ def _toy_fed():
         if ev == "M0":
             continue
         for i, d in enumerate(days):
-            p = {3.75: 0.9, 4.00: 0.3, 4.25: 0.05}[k] + (0.002 * i if ev == "M2" else 0.0)
+            p = {3.75: 0.95, 4.00: 0.3, 4.25: 0.05}[k] + (0.002 * i if ev == "M2" else 0.0)
             cand.append({"ticker": t, "date": d, "yes_bid_close": p - 0.01, "yes_ask_close": p + 0.01})
     return markets, pd.DataFrame(cand)
 
@@ -229,12 +237,41 @@ def test_fed_daily_next_meeting_and_settlement_gap():
     markets, candles = _toy_fed()
     d = fed_daily(markets, candles)
     assert d.loc["2026-03-12", "current_upper"] == 4.00
-    assert d.loc["2026-03-12", "p_cut1"] == pytest.approx(1 - 0.9)     # 1 - P(> 3.75)
+    assert d.loc["2026-03-12", "p_cut1"] == pytest.approx(1 - 0.95)    # 1 - P(> 3.75)
     assert d.loc["2026-03-12", "p_hike1"] == pytest.approx(0.3)
     assert np.isnan(d.loc["2026-03-18", "current_upper"])             # closed, not yet settled
     assert np.isnan(d.loc["2026-03-18", "p_cut1"])
     assert d.loc["2026-03-19", "current_upper"] == 4.00                # settled during 03-19
     assert d.loc["2026-03-19", "days_to_meeting1"] > 30                # next meeting is now M2
+
+
+def test_rev3_is_a_fixed_meeting_revision():
+    markets, candles = _toy_fed()
+    # add a third and fourth meeting; M4's ladder sits higher (and is incomplete:
+    # 0.30 of its mass is above 4.25), so mixing meetings would show a jump
+    extra = []
+    for ev, close in [("M3", "2026-06-17 17:55"), ("M4", "2026-07-29 17:55")]:
+        for k in (3.75, 4.00, 4.25):
+            extra.append({"ticker": f"{ev}-T{k:.2f}", "event_ticker": ev, "series": "KXFED",
+                          "strike_type": "greater", "floor_strike": k,
+                          "open_time": pd.Timestamp("2025-12-01", tz="UTC"),
+                          "close_time": pd.Timestamp(close, tz="UTC"), "settlement_ts": pd.NaT,
+                          "result": None, "volume": 100.0, "status": "active"})
+    markets = pd.concat([markets, pd.DataFrame(extra)], ignore_index=True)
+    days = pd.date_range("2026-03-10", "2026-03-25", freq="D")
+    rows = []
+    for i, d in enumerate(days):
+        for k, m3, m4 in [(3.75, 0.95, 0.99), (4.00, 0.30, 0.70), (4.25, 0.02, 0.30)]:
+            for ev, p in (("M3", m3 + (0.004 * i if k == 4.00 else 0.0)), ("M4", m4)):
+                rows.append({"ticker": f"{ev}-T{k:.2f}", "date": d,
+                             "yes_bid_close": p - 0.01, "yes_ask_close": p + 0.01})
+    d = fed_daily(markets, pd.concat([candles, pd.DataFrame(rows)], ignore_index=True))
+    # before M1 closes, the third upcoming meeting is M3: P(> 4.00) rises 0.004 a day,
+    # moving that much mass from 4.00 to 4.25
+    assert d.loc["2026-03-17", "rev3_bp"] == pytest.approx(0.004 * 7 * 0.25 * 100)
+    # after M1 closes, the third meeting is M4: its ladder is incomplete, so no
+    # expected rate and no revision (never a jump from M3's level)
+    assert np.isnan(d.loc["2026-03-19", "exp_rate3"]) and np.isnan(d.loc["2026-03-19", "rev3_bp"])
 
 
 def test_fed_signal_has_no_lookahead():
@@ -279,7 +316,7 @@ def test_kalshi_fed_provider_offline(monkeypatch):
     out, diag = pk.kalshi_fed(panel)
     assert list(out.index) == list(panel.close.index)
     assert np.isnan(out.loc["2026-03-10", "p_cut1"])                   # first candle day 03-10 -> 03-11
-    assert out.loc["2026-03-11", "p_cut1"] == pytest.approx(0.1)
+    assert out.loc["2026-03-11", "p_cut1"] == pytest.approx(0.05)
     assert diag["kalshi_fed_first_usable_year"] == 2026.0
 
 

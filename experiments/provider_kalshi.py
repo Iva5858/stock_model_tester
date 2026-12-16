@@ -7,7 +7,10 @@ docs/research/PREREGISTRATION_pm1.md).
   for the next meeting (k=1) ``p_cut1``, ``p_hike1``, ``exp_change1_bp`` and
   ``days_to_meeting1``, and for the third upcoming meeting (k=3, about four
   to six months ahead) ``exp_change3_bp``: the expected upper bound after it
-  minus ``current_upper``, in basis points.
+  minus ``current_upper``, in basis points, ``exp_rate3`` (that expected
+  rate itself) and ``rev3_bp``: the change, in basis points, of the expected
+  rate after that same meeting over the last 7 calendar days (a fixed
+  meeting, so a meeting roll never shows up as a revision).
 - ``kalshi_recession``: ``p_recession`` = the implied probability of the
   ``KXRECSSNBER`` market for the current calendar year.
 
@@ -25,7 +28,8 @@ strictly after *d* (the same one-session lag as ``align_lagged``); with
 candles land on the next session (the latest one wins). The current upper
 bound is known once every market of the last closed meeting has settled
 before the candle ends; between a meeting's close and its settlement (and
-before the first meeting in the data) every Fed signal is NaN. A meeting
+before the first meeting in the data) the signals measured against it
+(``current_upper``, odds, expected changes) are NaN. A meeting
 counts as "upcoming" while its markets have not closed by the candle's end.
 """
 from __future__ import annotations
@@ -41,6 +45,8 @@ from experiments.providers import register_signal_provider
 MAX_SPREAD = 0.10
 STEP = 0.25            # fed funds target moves in 25 bp steps
 FFILL_DAYS = 3         # a market's last mid is carried over at most this many candle days
+TAIL_MASS = 0.10       # a ladder is complete when at most this much mass is outside it or in a gap
+REVISION_DAYS = 7      # rev3_bp: change over this many calendar days (about five sessions)
 
 _STRIKE = re.compile(r"-T(\d+(?:\.\d+)?)$")
 
@@ -76,7 +82,9 @@ def ladder_stats(strikes, above, current: float, step: float = STEP) -> dict:
     ``above[i]`` = P(rate after the meeting > ``strikes[i]``). The outcome is
     on a ``step`` grid: mass between consecutive strikes sits on the upper
     one, mass below the lowest strike on that strike, mass above the highest
-    on highest + step. Returns ``exp_rate``, ``exp_change_bp`` (vs
+    on highest + step. ``exp_rate`` needs a complete ladder: P(> lowest) >=
+    0.9, P(> highest) <= 0.1, and no gap wider than ``step`` between quoted
+    strikes holding more than 0.1 of the mass. Returns ``exp_rate``, ``exp_change_bp`` (vs
     ``current``), ``p_cut`` = 1 - P(> current - step) and ``p_hike`` =
     P(> current); NaN where the ladder does not cover the needed strike
     (except at the zero lower bound, where a cut is impossible).
@@ -90,15 +98,19 @@ def ladder_stats(strikes, above, current: float, step: float = STEP) -> dict:
         return out
     order = np.argsort(x)
     x, s = x[order], isotonic_decreasing(s[order])
-    exp = x[0] * (1 - s[0]) + (x[1:] * (s[:-1] - s[1:])).sum() + (x[-1] + step) * s[-1]
-    out["exp_rate"] = float(exp)
+    gaps = np.diff(x) > step + 1e-9
+    complete = s[0] >= 1 - TAIL_MASS and s[-1] <= TAIL_MASS and not (
+        gaps & (s[:-1] - s[1:] > TAIL_MASS)).any()
+    if complete:
+        exp = x[0] * (1 - s[0]) + (x[1:] * (s[:-1] - s[1:])).sum() + (x[-1] + step) * s[-1]
+        out["exp_rate"] = float(exp)
 
     def at(k):
         hit = np.isclose(x, k)
         return float(s[hit][0]) if hit.any() else np.nan
 
     if np.isfinite(current):
-        out["exp_change_bp"] = float((exp - current) * 100.0)
+        out["exp_change_bp"] = (out["exp_rate"] - current) * 100.0
         out["p_hike"] = at(current)
         out["p_cut"] = 0.0 if current - step <= 1e-9 else 1.0 - at(current - step)
     return out
@@ -176,29 +188,38 @@ def fed_daily(markets: pd.DataFrame, candles: pd.DataFrame) -> pd.DataFrame:
     strike_of = m.set_index("ticker")["strike"]
     event_of = m.set_index("ticker")["event_ticker"]
     rows = {}
+    exp_rate: dict[tuple[pd.Timestamp, str], float] = {}     # (day, meeting) -> expected rate
     for day, probs in mids.iterrows():
-        end = (pd.Timestamp(day) + pd.Timedelta(days=1)).tz_localize("America/New_York").tz_convert("UTC")
+        day = pd.Timestamp(day)
+        end = (day + pd.Timedelta(days=1)).tz_localize("America/New_York").tz_convert("UTC")
         closed = ev[ev["close"] < end]
         # a meeting that has closed but not yet settled (or settled ambiguously)
         # leaves the current target unknown: no signal that day
         known = closed["settled"].lt(end).all() and closed["rate"].notna().all()
         current = float(closed["rate"].iloc[-1]) if len(closed) and known else np.nan
         upcoming = ev[ev["close"] > end].index.tolist()
+        probs = probs.dropna()
+        stats = {}
+        for e in upcoming:
+            p = probs[[t for t in probs.index if event_of.get(t) == e]]
+            if len(p):
+                stats[e] = ladder_stats(strike_of[p.index].to_numpy(), p.to_numpy(), current)
+                exp_rate[(day, e)] = stats[e]["exp_rate"]
         rec = {"current_upper": current}
-        for k in (1, 3):
-            stats = {"exp_change_bp": np.nan, "p_cut": np.nan, "p_hike": np.nan}
-            days_to = np.nan
-            if len(upcoming) >= k:
-                e = upcoming[k - 1]
-                p = probs[[t for t in probs.index if event_of.get(t) == e]].dropna()
-                if len(p):
-                    stats = ladder_stats(strike_of[p.index].to_numpy(), p.to_numpy(), current)
-                    days_to = float((ev.loc[e, "close"] - end).total_seconds() / 86400.0)
-            rec[f"exp_change{k}_bp"] = stats["exp_change_bp"]
-            if k == 1:
-                rec.update(p_cut1=stats["p_cut"], p_hike1=stats["p_hike"], days_to_meeting1=days_to)
-        rows[pd.Timestamp(day)] = rec
-    cols = ["current_upper", "p_cut1", "p_hike1", "exp_change1_bp", "days_to_meeting1", "exp_change3_bp"]
+        nan = {"exp_change_bp": np.nan, "p_cut": np.nan, "p_hike": np.nan, "exp_rate": np.nan}
+        m1 = upcoming[0] if len(upcoming) >= 1 else None
+        m3 = upcoming[2] if len(upcoming) >= 3 else None
+        s1, s3 = stats.get(m1, nan), stats.get(m3, nan)
+        rec.update(p_cut1=s1["p_cut"], p_hike1=s1["p_hike"], exp_change1_bp=s1["exp_change_bp"],
+                   days_to_meeting1=float((ev.loc[m1, "close"] - end).total_seconds() / 86400.0)
+                   if m1 in stats else np.nan,
+                   exp_change3_bp=s3["exp_change_bp"], exp_rate3=s3["exp_rate"])
+        # revision of the expected rate after that same third meeting over 7 days
+        before = exp_rate.get((day - pd.Timedelta(days=REVISION_DAYS), m3), np.nan)
+        rec["rev3_bp"] = (s3["exp_rate"] - before) * 100.0
+        rows[day] = rec
+    cols = ["current_upper", "p_cut1", "p_hike1", "exp_change1_bp", "days_to_meeting1",
+            "exp_change3_bp", "exp_rate3", "rev3_bp"]
     return pd.DataFrame.from_dict(rows, orient="index", columns=cols).sort_index()
 
 
