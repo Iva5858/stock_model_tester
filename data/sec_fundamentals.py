@@ -35,6 +35,28 @@ shares, shares_date       dei:EntityCommonStockSharesOutstanding (cover page;
                           CommonStockSharesOutstanding at period end
 ========================  ====================================================
 
+Deeper accounting items (pre-registration v9, section C)
+-------------------------------------------------------
+``extract_accounting_records`` returns the same rows plus these columns, each
+picked for the filing's own fiscal period end:
+
+========================  ====================================================
+operating_income          OperatingIncomeLoss (annual flow)
+rd                        the larger of ResearchAndDevelopmentExpense and
+                          ResearchAndDevelopmentExpenseExcludingAcquired-
+                          InProcessCost (annual flow; some filers put only
+                          acquired in-process R&D under the first tag)
+receivables               AccountsReceivableNetCurrent
+inventory                 InventoryNet
+payables                  AccountsPayableCurrent
+assets_current            AssetsCurrent
+liabilities_current       LiabilitiesCurrent
+lt_debt                   LongTermDebtNoncurrent
+========================  ====================================================
+
+They are cached in their own file (``accounting_annual.parquet``) so the v4
+cache and everything built on it stay exactly as they were.
+
 Flow items must cover ~one year (300–400 days) and end within 10 days of the
 filing's fiscal period end; this drops quarterly sub-periods that 10-Ks
 sometimes tag with ``fp == "FY"``. The *prior-year* comparative comes from
@@ -86,6 +108,7 @@ logger = logging.getLogger(__name__)
 SEC_CACHE = Path(__file__).parent / "cache" / "sec"
 FACTS_DIR = SEC_CACHE / "companyfacts"
 COMPACT_PATH = SEC_CACHE / "fundamentals_annual.parquet"
+ACCOUNTING_PATH = SEC_CACHE / "accounting_annual.parquet"
 TICKER_MAP_PATH = SEC_CACHE / "company_tickers.json"
 ACTIONS_CLOSE_PATH = SEC_CACHE / "yf_close_unadjusted.parquet"
 ACTIONS_SPLITS_PATH = SEC_CACHE / "yf_splits.parquet"
@@ -129,6 +152,21 @@ PREDECESSOR_CIKS: dict[str, tuple[int, ...]] = {
     "VTRS": (69499, 1623613),   # Mylan Inc, Mylan N.V.
     "STE": (815065, 1624899),   # STERIS
 }
+
+# Pre-registration v9 section C: field -> (XBRL tags, is an annual flow). With
+# several tags the largest current-period value wins.
+ACCOUNTING_TAGS: dict[str, tuple[tuple[str, ...], bool]] = {
+    "operating_income": (("OperatingIncomeLoss",), True),
+    "rd": (("ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"),
+           True),
+    "receivables": (("AccountsReceivableNetCurrent",), False),
+    "inventory": (("InventoryNet",), False),
+    "payables": (("AccountsPayableCurrent",), False),
+    "assets_current": (("AssetsCurrent",), False),
+    "liabilities_current": (("LiabilitiesCurrent",), False),
+    "lt_debt": (("LongTermDebtNoncurrent",), False),
+}
+ACCOUNTING_COLUMNS = [*RECORD_COLUMNS, *ACCOUNTING_TAGS]
 
 _last_request = 0.0
 
@@ -327,11 +365,31 @@ def extract_annual_records(cf: dict) -> pd.DataFrame:
     return out.sort_values(["filed", "accn"]).reset_index(drop=True)
 
 
+def extract_accounting_records(cf: dict) -> pd.DataFrame:
+    """``extract_annual_records`` plus the ``ACCOUNTING_TAGS`` columns.
+
+    Each extra value is the one the same filing reports for its own fiscal
+    period end (annual duration for flows), never a prior-year comparative.
+    """
+    base = extract_annual_records(cf)
+    for field, (tags, flow) in ACCOUNTING_TAGS.items():
+        per_tag = [_by_filing(_facts(cf, "us-gaap", tag, "USD")) for tag in tags]
+        vals = []
+        for a, pe in zip(base["accn"], base["period_end"]):
+            found = [v for m in per_tag if a in m for v in [_pick(m[a], pe, flow, 10)] if np.isfinite(v)]
+            vals.append(max(found) if found else np.nan)
+        base[field] = np.asarray(vals, dtype=float)
+    return base[ACCOUNTING_COLUMNS]
+
+
 VALUE_FIELDS = ["revenue", "revenue_prior", "cost_of_revenue", "gross_profit", "net_income", "cfo",
                 "assets", "assets_prior", "equity", "shares", "shares_date"]
+PREV_FIELDS = ("assets", "revenue", "shares", "shares_date")
+ACCOUNTING_VALUE_FIELDS = [*VALUE_FIELDS, *ACCOUNTING_TAGS]
 
 
-def point_in_time_records(records: pd.DataFrame) -> pd.DataFrame:
+def point_in_time_records(records: pd.DataFrame, fields=VALUE_FIELDS,
+                          prev_fields=PREV_FIELDS) -> pd.DataFrame:
     """Collapse filings into the sequence of 'current annual report' states.
 
     Walking filings in ``filed`` order, the current state is the record with
@@ -339,11 +397,11 @@ def point_in_time_records(records: pd.DataFrame) -> pd.DataFrame:
     period overrides the fields it reports and inherits the rest; a filing
     for an *older* period (e.g. a late amendment) never replaces a newer one.
     Each output row is the state that became public on ``filed``; it also
-    carries the previous fiscal year's state as ``prev_*`` columns (for
-    growth fallbacks and share issuance).
+    carries the previous fiscal year's state of ``prev_fields`` as ``prev_*``
+    columns (for growth fallbacks, share issuance and year-over-year changes).
     """
     if records.empty:
-        return pd.DataFrame(columns=["filed", "period_end", *VALUE_FIELDS])
+        return pd.DataFrame(columns=["filed", "period_end", *fields])
     records = records.sort_values(["filed", "accn"])
     by_period: dict[pd.Timestamp, dict] = {}
     current: pd.Timestamp | None = None
@@ -353,19 +411,19 @@ def point_in_time_records(records: pd.DataFrame) -> pd.DataFrame:
         if current is not None and pe < current - pd.Timedelta(days=10):
             # Late filing about an older year: update history, do not emit.
             base = by_period.get(pe, {})
-            by_period[pe] = {**base, **{k: r[k] for k in VALUE_FIELDS if pd.notna(r[k])}}
+            by_period[pe] = {**base, **{k: r[k] for k in fields if pd.notna(r[k])}}
             continue
         key = current if (current is not None and abs((pe - current).days) <= 10) else pe
         base = by_period.get(key, {}) if key == current else {}
-        state = {**base, **{k: r[k] for k in VALUE_FIELDS if pd.notna(r[k])}}
+        state = {**base, **{k: r[k] for k in fields if pd.notna(r[k])}}
         by_period[key] = state
         current = key
         prev = None
         for p, st in by_period.items():
             if abs((p - (key - pd.DateOffset(years=1))).days) <= 40:
                 prev = st
-        row = {"filed": r["filed"], "period_end": key, **{k: state.get(k, np.nan) for k in VALUE_FIELDS}}
-        for k in ("assets", "revenue", "shares", "shares_date"):
+        row = {"filed": r["filed"], "period_end": key, **{k: state.get(k, np.nan) for k in fields}}
+        for k in prev_fields:
             row[f"prev_{k}"] = prev.get(k, np.nan) if prev else np.nan
         rows.append(row)
     out = pd.DataFrame(rows)
@@ -375,17 +433,20 @@ def point_in_time_records(records: pd.DataFrame) -> pd.DataFrame:
 
 # ── Bulk loading ─────────────────────────────────────────────────────────────
 
-def load_fundamentals(tickers: list[str], refresh: bool = False) -> pd.DataFrame:
-    """Annual filing records for ``tickers`` (long format, column ``ticker``).
+def _load_records(tickers: list[str], path: Path, marker_name: str, extract,
+                  refresh: bool) -> pd.DataFrame:
+    """Per-filing records from ``extract(companyfacts)`` for ``tickers``.
 
-    Cached as one compact parquet; company facts JSONs are cached per CIK.
-    Tickers missing from the compact cache are fetched; ``refresh`` refetches all.
+    Cached as one compact parquet at ``path``; company facts JSONs are cached
+    per CIK. Tickers missing from the compact cache are fetched; ``refresh``
+    refetches all. Predecessor CIKs fill the years before the registrant's own
+    first annual report.
     """
     cached = pd.DataFrame()
-    if COMPACT_PATH.exists() and not refresh:
-        cached = pd.read_parquet(COMPACT_PATH)
+    if path.exists() and not refresh:
+        cached = pd.read_parquet(path)
     done = set(cached["ticker"].unique()) if not cached.empty else set()
-    done_marker = SEC_CACHE / "fundamentals_tickers.json"
+    done_marker = SEC_CACHE / marker_name
     if done_marker.exists() and not refresh:
         done |= set(json.loads(done_marker.read_text()))
     todo = [t for t in tickers if t not in done]
@@ -404,28 +465,39 @@ def load_fundamentals(tickers: list[str], refresh: bool = False) -> pd.DataFrame
                 continue
             if cf is None:
                 continue
-            rec = extract_annual_records(cf).assign(cik=cik)
+            rec = extract(cf).assign(cik=cik)
             first_own = rec["filed"].min() if not rec.empty else pd.Timestamp.max
             for pcik in PREDECESSOR_CIKS.get(t, ()):
                 pcf = fetch_companyfacts(pcik, refresh=refresh)
                 if pcf is None:
                     continue
-                prec = extract_annual_records(pcf)
+                prec = extract(pcf)
                 prec = prec[prec["filed"] < first_own]
                 if not prec.empty:
                     rec = pd.concat([prec.assign(cik=pcik), rec], ignore_index=True)
             if not rec.empty:
                 frames.append(rec.sort_values(["filed", "accn"]).assign(ticker=t))
             if (i + 1) % 50 == 0:
-                logger.info("SEC fundamentals: %d / %d", i + 1, len(todo))
+                logger.info("SEC %s: %d / %d", marker_name, i + 1, len(todo))
         cached = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
         SEC_CACHE.mkdir(parents=True, exist_ok=True)
         if not cached.empty:
-            cached.to_parquet(COMPACT_PATH)
+            cached.to_parquet(path)
         done_marker.write_text(json.dumps(sorted(done | set(todo))))
     if cached.empty:
         return cached
     return cached[cached["ticker"].isin(tickers)].reset_index(drop=True)
+
+
+def load_fundamentals(tickers: list[str], refresh: bool = False) -> pd.DataFrame:
+    """Annual filing records for ``tickers`` (long format, column ``ticker``)."""
+    return _load_records(tickers, COMPACT_PATH, "fundamentals_tickers.json", extract_annual_records, refresh)
+
+
+def load_accounting(tickers: list[str], refresh: bool = False) -> pd.DataFrame:
+    """Annual filing records with the v9 accounting columns (own cache file)."""
+    return _load_records(tickers, ACCOUNTING_PATH, "accounting_tickers.json", extract_accounting_records,
+                         refresh)
 
 
 def load_price_actions(tickers: list[str], start: str = "2007-01-01", end: str | None = None,
