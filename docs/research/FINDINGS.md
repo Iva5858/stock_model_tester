@@ -130,6 +130,32 @@ They are candidates for **forward paper trading** through `trading/`, where ever
 
 **Running total:** 176 trials across v3–v5. Luck alone would be expected to produce a best development Sharpe of 1.09. No strategy has out-of-sample evidence of beating SPY after costs on this universe.
 
+## 8. Archive
+
+**Rule (fixed before anything was moved):** a strategy class is archived if every configuration of it tested in v3–v5 had a 2018+ holdout Sharpe below **0.30**, i.e. about half of SPY's 0.59 or worse. Benchmarks and building blocks used by other strategies stay.
+
+**Archived (12)**, now in `strategy/library/archive/`:
+
+| Group | Strategy | Holdout Sharpe |
+|---|---|---|
+| Long-short / stat-arb | pca_stat_arb | −0.74 |
+| | st_reversal | −0.53 |
+| | dividend_month_ls | −0.52 |
+| | earnings_drift_ls | −0.30 |
+| | seasonality_ls | −0.28 |
+| | overnight_momentum_ls | −0.12 |
+| Calendar / timing | overnight | −0.15 |
+| | fomc_drift | −0.02 |
+| | trend_sma | 0.24 |
+| Momentum variants | managed_momentum | 0.14 |
+| | sector_trend | 0.24 |
+| | high_52w | 0.28 |
+
+**How the archive works:**
+- Archived strategies stay registered, so suites v3–v5 reproduce exactly. A re-run of `sector_trend` after the move matched its stored returns to within 6e-7 a day.
+- `alpha list` hides them unless you pass `--all`.
+- The long-short settings of `momentum`, `low_vol` and `ml_ranker` (holdout −0.14, −0.52, 0.22) are parameters of strategies that remain active for their long-only versions.
+
 ## References
 
 Avellaneda & Lee (2010); Bailey & López de Prado (2012, 2014); Barroso & Santa-Clara (2015); Blitz, Huij & Martens (2011); Faber (2007); Frazzini & Pedersen (2014); George & Hwang (2004); Goyal & Welch (2008); Gu, Kelly & Xiu (2020); Jegadeesh & Titman (1993); McLean & Pontiff (2016); Moreira & Muir (2017); Moskowitz, Ooi & Pedersen (2012); Politis & Romano (1994). Full citations sit next to each strategy in `python run.py alpha list` and in RESULTS.md.

@@ -132,8 +132,3 @@ class EarningsDrift(_EarningsDriftBase):
     long_short = False
 
 
-@register_strategy("earnings_drift_ls")
-class EarningsDriftLS(_EarningsDriftBase):
-    description = ("Long EAR above the trailing 80th percentile, short below the 20th; hold 60 sessions; "
-                   "0.5 / 0.5 dollar neutral (an empty leg stays at 0).")
-    long_short = True

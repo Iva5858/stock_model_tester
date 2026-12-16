@@ -46,31 +46,6 @@ def _monthly_returns(close: pd.DataFrame) -> pd.DataFrame:
     return me.pct_change(fill_method=None)
 
 
-@register_strategy("fomc_drift")
-class FOMCDrift(BaseStrategy):
-    default_universe = "spy"
-    description = "Hold SPY only on scheduled FOMC announcement days (close before → close of the day); T-bills otherwise."
-    reference = "Lucca & Moench (2015) 'The Pre-FOMC Announcement Drift', J. of Finance"
-    requires = ("fomc_days",)
-    defaults = {"asset": "SPY"}
-
-    @classmethod
-    def example_inputs(cls, panel) -> dict:
-        idx = panel.close.index
-        return {"fomc_days": pd.bdate_range(idx[0], idx[-1] + pd.Timedelta(days=120), freq="33B")}
-
-    def generate(self, panel, inputs=None) -> StrategySignal:
-        inputs = inputs or {}
-        lag = int(inputs.get("execution_lag", 1))
-        days = pd.DatetimeIndex(inputs["fomc_days"])
-        idx = panel.close.index
-        hold = pd.Series(earn_days(idx, lag).isin(days).astype(float), index=idx)
-        w = hold.where(hold != hold.shift(1))
-        w.iloc[0] = hold.iloc[0]
-        return StrategySignal(_single_asset_frame(panel, self.params["asset"], w),
-                              diagnostics={"days_invested_per_year": float(hold.mean() * 252)})
-
-
 def _month_book(panel, plan: pd.Series, score_for_month, quantile: float, long_short: bool,
                 valid: pd.DataFrame) -> pd.DataFrame:
     targets = pd.DataFrame(np.nan, index=panel.close.index, columns=panel.close.columns)
@@ -108,12 +83,6 @@ class Seasonality(BaseStrategy):
 
         targets = _month_book(panel, plan, score, p["quantile"], p["long_short"], valid)
         return StrategySignal(targets)
-
-
-@register_strategy("seasonality_ls")
-class SeasonalityLS(Seasonality):
-    description = "Seasonality, long top decile and short bottom decile; dollar neutral."
-    defaults = {"years": 20, "min_years": 5, "quantile": 0.1, "long_short": True}
 
 
 @register_strategy("dividend_month")
@@ -162,7 +131,3 @@ class DividendMonth(BaseStrategy):
         return StrategySignal(targets)
 
 
-@register_strategy("dividend_month_ls")
-class DividendMonthLS(DividendMonth):
-    description = "Long predicted dividend payers this month, short payers not predicted to pay; dollar neutral."
-    defaults = {"long_short": True}

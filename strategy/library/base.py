@@ -74,6 +74,8 @@ class BaseStrategy(ABC):
     defaults: dict[str, Any] = {}
     #: parameter grid explored by ``alpha sensitivity`` (dev period only)
     grid: dict[str, list] = {}
+    #: failed its out-of-sample test badly; kept for reproducibility, hidden from ``alpha list``
+    archived: bool = False
 
     def __init__(self, **params):
         unknown = set(params) - set(self.defaults)

@@ -99,8 +99,3 @@ class OvernightMomentum(_OvernightMomentum):
     description = "Monthly: long the top decile of cumulative overnight returns (t-252..t-21)."
 
 
-@register_strategy("overnight_momentum_ls")
-class OvernightMomentumLS(_OvernightMomentum):
-    long_short = True
-    description = ("Monthly: long top / short bottom decile of cumulative overnight returns "
-                   "(t-252..t-21), dollar neutral.")

@@ -1,4 +1,6 @@
-"""PCA statistical arbitrage (Avellaneda & Lee 2010).
+"""Archived: PCA statistical arbitrage.
+
+PCA statistical arbitrage (Avellaneda & Lee 2010).
 
 1. Each month, take the correlation matrix of the last ``pca_window`` daily
    returns of eligible stocks and keep its top ``n_factors`` eigenvectors.
@@ -13,17 +15,24 @@
    Only stocks that revert fast (half-life < ``max_half_life`` days) trade.
 4. Each position has a fixed size; the leftover net exposure is hedged with
    SPY so the book stays near market-neutral.
+
+Archived strategies from ``strategy/library/stat_arb.py``.
+
+Their 2018+ holdout Sharpe was below 0.30 in every tested configuration
+(rule in docs/research/FINDINGS.md section 8). Kept registered so suites
+v3-v5 stay reproducible; hidden from ``alpha list`` unless ``--all``.
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from .base import BaseStrategy, StrategySignal, eligible, rebalance_mask, register_strategy
+from ..base import BaseStrategy, StrategySignal, eligible, rebalance_mask, register_strategy
 
 
 @register_strategy("pca_stat_arb")
 class PCAStatArb(BaseStrategy):
+    archived = True
     description = ("Avellaneda-Lee PCA stat-arb: trade mean reversion of each stock's residual against "
                    "15 eigenportfolios, using Ornstein-Uhlenbeck s-scores; SPY-hedged.")
     reference = "Avellaneda & Lee (2010) 'Statistical Arbitrage in the U.S. Equities Market', Quantitative Finance"

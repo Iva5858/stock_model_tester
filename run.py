@@ -978,10 +978,13 @@ def alpha():
 
 
 @alpha.command("list")
-def alpha_list():
-    """List registered strategies."""
+@click.option("--all", "show_all", is_flag=True, help="Include archived strategies.")
+def alpha_list(show_all):
+    """List registered strategies (archived ones only with --all)."""
     from strategy.library import list_strategies
     for name, cls in list_strategies().items():
+        if getattr(cls, "archived", False) and not show_all:
+            continue
         click.echo(f"  {name:<20} [{cls.default_universe:<11}] {cls.description}")
         click.echo(f"  {'':<20}  {cls.reference}")
 

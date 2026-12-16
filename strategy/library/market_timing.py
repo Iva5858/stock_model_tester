@@ -45,25 +45,6 @@ class BuyHold(BaseStrategy):
         return StrategySignal(_single_asset_frame(panel, self.params["asset"], w))
 
 
-@register_strategy("trend_sma")
-class TrendSMA(BaseStrategy):
-    default_universe = "spy"
-    description = "Long SPY when its close is above the N-day moving average, else T-bills; checked monthly."
-    reference = "Faber (2007) 'A Quantitative Approach to Tactical Asset Allocation'; Moskowitz, Ooi & Pedersen (2012)"
-    defaults = {"asset": "SPY", "window": 200, "freq": "M"}
-    grid = {"window": [100, 150, 200, 250], "freq": ["W", "M"]}
-
-    def generate(self, panel, inputs=None) -> StrategySignal:
-        p = self.params
-        close = panel.close[p["asset"]]
-        sma = close.rolling(p["window"], min_periods=p["window"]).mean()
-        w = (close > sma).astype(float).where(sma.notna())
-        mask = rebalance_mask(close.index, p["freq"]) & sma.notna()
-        w = w.where(mask)
-        return StrategySignal(_single_asset_frame(panel, p["asset"], w),
-                              diagnostics={"pct_time_invested": float((close > sma)[sma.notna()].mean())})
-
-
 @register_strategy("vol_target")
 class VolTarget(BaseStrategy):
     default_universe = "spy"
@@ -165,13 +146,3 @@ class TurnOfMonth(BaseStrategy):
                               diagnostics={"pct_time_invested": float(in_window.mean())})
 
 
-@register_strategy("overnight")
-class Overnight(BaseStrategy):
-    default_universe = "spy"
-    description = "Hold SPY only overnight: buy at the close, sell at the next open, every day."
-    reference = "Cliff, Cooper & Gulen (2008) 'Return Differences between Trading and Non-trading Hours'; Lou, Polk & Skouras (2019)"
-    defaults = {"asset": "SPY"}
-
-    def generate(self, panel, inputs=None) -> StrategySignal:
-        w = pd.Series(1.0, index=panel.close.index).where(panel.close[self.params["asset"]].notna())
-        return StrategySignal(_single_asset_frame(panel, self.params["asset"], w), session="co")
