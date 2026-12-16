@@ -1,0 +1,35 @@
+# Suite v4: pre-registered in docs/research/PREREGISTRATION_v4.md (2026-12-16).
+# Do not change rules here without logging a deviation there.
+start: "2000-01-01"
+end: null
+dev_end: "2017-12-31"
+holdout_start: "2018-01-01"
+execution_lag: 1
+cost_bps: {sp500: 5.0, sector_etfs: 2.0, spy: 2.0}
+borrow_bps: 50.0
+financing_spread_bps: 100.0
+cost_grid: [0, 2, 5, 10, 20, 40]
+benchmark: buy_hold
+sensitivity: false          # no grids in v4
+blend: null
+prior_suites: [suite_v3_main]
+configs:
+  # references (re-runs of v3 configs; not counted as new trials)
+  - {strategy: buy_hold, reference: true}
+  - {strategy: equal_weight, reference: true}
+  - {strategy: trend_vol, reference: true}
+  - {strategy: ml_ranker, reference: true}
+  # pre-registered v4 hypotheses
+  - {strategy: insider_cluster, category: long_only}
+  - {strategy: earnings_drift, category: long_only}
+  - {strategy: earnings_drift_ls, category: market_neutral}
+  - {strategy: ml_ranker_fund, category: long_only}
+  - {strategy: quality_value, category: long_only}
+  - {strategy: dividend_month, category: long_only}
+  - {strategy: dividend_month_ls, category: market_neutral}
+  - {strategy: fomc_drift, category: timing}
+  - {strategy: seasonality, category: long_only}
+  - {strategy: seasonality_ls, category: market_neutral}
+  - {strategy: vix_term, category: timing}
+  - {strategy: panic_buyer, category: timing}
+  - {strategy: trend_vol_panic, category: timing}
