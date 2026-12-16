@@ -129,6 +129,98 @@ def recent_and_ex_crash(nets: dict[str, pd.Series], bench: str, holdout_start: s
     return pd.DataFrame(out).T
 
 
+SCORECARD_CHECKS = {
+    "holdout_rule": "Passes its pre-registered holdout rule",
+    "dev": "Beat SPY's Sharpe in development (same dates)",
+    "consistent": "Rolling 3-year Sharpe ≥ SPY's in ≥ 60% of windows",
+    "not_one_year": "Holdout still ≥ SPY without its best year",
+    "recent": "Last 3 years: Sharpe ≥ SPY's",
+    "ex_crash": "Holdout without the COVID crash: Sharpe ≥ SPY's",
+    "costs": "Break-even cost ≥ 3× the assumed cost",
+    "factors": "Full-period Fama-French-6 alpha t ≥ 2",
+    "luck": "Development Deflated Sharpe ≥ 0.95",
+}
+
+
+def _active(r: pd.Series) -> pd.Series:
+    r = r.dropna()
+    nz = r.ne(0)
+    return r.loc[nz.idxmax():] if nz.any() else r.iloc[0:0]
+
+
+def rolling_win_share(r: pd.Series, b: pd.Series, rf: pd.Series | None = None, window: int = 756,
+                      step: int = 21) -> float:
+    """Share of rolling ``window``-session windows (every ``step`` sessions)
+    in which the strategy's Sharpe is at least the benchmark's."""
+    r = _active(r)
+    if rf is not None:
+        r, b = r - rf.reindex(r.index).fillna(0.0), b - rf.reindex(b.index).fillna(0.0)
+    b = b.reindex(r.index)
+    wins = n = 0
+    for end in range(window, len(r) + 1, step):
+        x, y = r.iloc[end - window:end], b.iloc[end - window:end]
+        if x.std() > 0 and y.std() > 0:
+            n += 1
+            wins += x.mean() / x.std() >= y.mean() / y.std()
+    return wins / n if n else float("nan")
+
+
+def robustness_scorecard(res: dict, nets: dict[str, pd.Series], bench: str, holdout_start: str,
+                         dev_end: str, rf: pd.Series | None = None) -> pd.DataFrame:
+    """Nine pass/fail checks per strategy (see ``SCORECARD_CHECKS``), each a
+    different way a backtest can mislead: one window, one year, one crash,
+    decay, costs, factor exposure, luck. Descriptive: it never changes a
+    pre-registered verdict. NaN = not computable."""
+    b = nets[bench]
+    bh = res[bench]["summary"]["holdout"]
+    rc = recent_and_ex_crash(nets, bench, holdout_start, rf)
+    rows = {}
+    for k, v in res.items():
+        if k == bench or v.get("is_reference") or k not in nets:
+            continue
+        r = nets[k]
+        act = _active(r)
+        dev = act.loc[:dev_end]
+        hold = r.loc[holdout_start:]
+        bhold = b.loc[holdout_start:]
+        yv = ((1 + hold).groupby(hold.index.year).prod() - (1 + bhold).groupby(bhold.index.year).prod())
+        best = yv.idxmax() if len(yv) else None
+        keep = hold.index.year != best
+        be = breakeven_bps(v["cost_curve"]) if v.get("cost_curve") else float("nan")
+        cost = v.get("cost_bps") or 0.0
+        att = v.get("attribution") or {}
+        checks = {
+            "holdout_rule": verdict(v, bh)[0].startswith("PASS"),
+            "dev": sharpe_ann(dev, rf) >= sharpe_ann(b.reindex(dev.index), rf) if len(dev) > 252 else np.nan,
+            "consistent": rolling_win_share(r, b, rf) >= 0.6,
+            "not_one_year": (sharpe_ann(hold[keep], rf) >= sharpe_ann(bhold[keep], rf)) if best else np.nan,
+            "recent": rc.loc[k, "last_3y"] >= rc.loc[bench, "last_3y"],
+            "ex_crash": rc.loc[k, "holdout_ex_crash"] >= rc.loc[bench, "holdout_ex_crash"],
+            "costs": bool(np.isnan(be) or be >= 3 * cost) if v.get("cost_curve") else np.nan,
+            "factors": (att.get("alpha_t") or -9) >= 2.0,
+            "luck": (v.get("dsr_dev") or 0) >= 0.95,
+        }
+        rows[k] = {c: (np.nan if (isinstance(x, float) and np.isnan(x)) else bool(x)) for c, x in checks.items()}
+    out = pd.DataFrame(rows).T
+    if not out.empty:
+        out["score"] = out[list(SCORECARD_CHECKS)].apply(lambda s: int(np.nansum(s.astype(float))), axis=1)
+    return out
+
+
+def scorecard_lines(sc: pd.DataFrame, res: dict) -> list[str]:
+    """Markdown table for a scorecard (✓ pass, ✗ fail, – not computable)."""
+    cols = list(SCORECARD_CHECKS)
+    L = ["| Strategy | Category | " + " | ".join(f"{i + 1}" for i in range(len(cols))) + " | Score |",
+         "|---|---|" + ":-:|" * len(cols) + "---:|"]
+    mark = {True: "✓", False: "✗"}
+    for k in sc.sort_values("score", ascending=False).index:
+        L.append(f"| {k} | {res[k].get('category') or ''} | "
+                 + " | ".join(mark.get(sc.loc[k, c], "–") for c in cols) + f" | {sc.loc[k, 'score']}/{len(cols)} |")
+    L.append("")
+    L.append("Checks: " + "; ".join(f"**{i + 1}** {SCORECARD_CHECKS[c]}" for i, c in enumerate(cols)) + ".")
+    return L
+
+
 def build_report(store: AlphaResultsStore, out_dir: Path, suite_id: str | None = None,
                  highlight: list[str] | None = None, tag: str = "", rf: pd.Series | None = None) -> Path:
     """Write ``RESULTS{tag}.md`` and ``figures{tag}/`` (tag e.g. "_v4")."""
@@ -306,6 +398,16 @@ def build_report(store: AlphaResultsStore, out_dir: Path, suite_id: str | None =
             diff = "–" if k == bench else _f(row["last_3y"] - spy3, "{:+.2f}")
             L.append(f"| {name} | {_f(row['holdout'])} | {_f(row['holdout_ex_crash'])} | "
                      f"{_f(row['last_3y'])} | {diff} |")
+        L.append("")
+
+    sc = robustness_scorecard(res, nets, bench, proto["holdout_start"], proto["dev_end"], rf) \
+        if bench in nets else pd.DataFrame()
+    if not sc.empty:
+        L.append("## Robustness scorecard\n")
+        L.append("Nine independent checks, each catching a different way a backtest can mislead. The "
+                 "pre-registered verdict above is check 1; the others are descriptive and never change it. "
+                 "A strategy worth trusting should pass most of them, not just one number from one window.\n")
+        L.extend(scorecard_lines(sc, res))
         L.append("")
 
     if suite.get("sensitivity"):

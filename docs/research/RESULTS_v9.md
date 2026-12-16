@@ -239,6 +239,31 @@ Sharpe on excess returns over T-bills. *Ex-COVID* drops 2020-02-19 → 2020-04-3
 | filing_size_change | -0.60 | -0.52 | -1.15 | -1.83 |
 | short_volume | -1.26 | -1.46 | -1.25 | -1.93 |
 
+## Robustness scorecard
+
+Nine independent checks, each catching a different way a backtest can mislead. The pre-registered verdict above is check 1; the others are descriptive and never change it. A strategy worth trusting should pass most of them, not just one number from one window.
+
+| Strategy | Category | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | Score |
+|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|---:|
+| rd_intensity | long_only | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ | ✓ | ✗ | 7/9 |
+| yield_curve_timing | timing | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ | ✗ | ✗ | 4/9 |
+| piotroski | long_only | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | 3/9 |
+| claims_timing | timing | ✗ | ✓ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✗ | 3/9 |
+| cash_profitability | long_only | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | 2/9 |
+| lunar | timing | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | 2/9 |
+| breadth_timing | timing | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | 2/9 |
+| cot_timing | timing | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | 1/9 |
+| long_term_reversal | long_only | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | 1/9 |
+| bab | market_neutral | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | 1/9 |
+| split_drift | long_only | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | 1/9 |
+| restatement_short | market_neutral | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | 0/9 |
+| late_filer_short | market_neutral | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | 0/9 |
+| earnings_delay | market_neutral | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | 0/9 |
+| filing_size_change | market_neutral | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | 0/9 |
+| short_volume | market_neutral | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | 0/9 |
+
+Checks: **1** Passes its pre-registered holdout rule; **2** Beat SPY's Sharpe in development (same dates); **3** Rolling 3-year Sharpe ≥ SPY's in ≥ 60% of windows; **4** Holdout still ≥ SPY without its best year; **5** Last 3 years: Sharpe ≥ SPY's; **6** Holdout without the COVID crash: Sharpe ≥ SPY's; **7** Break-even cost ≥ 3× the assumed cost; **8** Full-period Fama-French-6 alpha t ≥ 2; **9** Development Deflated Sharpe ≥ 0.95.
+
 ## Figures
 
 ![equity_curves](figures_v9/equity_curves.png)
