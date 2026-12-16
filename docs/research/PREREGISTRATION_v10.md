@@ -116,4 +116,8 @@ Following the owner's question about the 2018+ window, the report adds a calenda
 
 ## Deviations
 
-(none yet)
+- **208 (`fomc_cycle`), scheduled meetings:** `load_fomc_dates` keeps only scheduled meetings. Meetings marked "(unscheduled)", "(cancelled)" or a notation vote are dropped, and conference calls are never parsed (so the 2001 and 2008 inter-meeting cuts are absent). In 2000-2026 the dropped entries are 2020-03-02, 2020-03-15, 2020-03-18 (the cancelled scheduled March 2020 meeting) and 2025-08-22. 2020 therefore has 7 scheduled announcements, and the January-April 2020 cycle runs to week 12.
+- **208 (`fomc_cycle`), session counting:** sessions are counted on the repository's NYSE holiday calendar (`event_calendar._calendar`, as `turn_of_month` and `earn_days` use), not on the panel's rows, so that targets can be planned ahead. It does not model one-off closures (2001-09-11 to 09-14, 2004-06-11, 2007-01-02, 2012-10-29/30, 2018-12-05, 2025-01-09) and counts as holidays three Dec 31 sessions when the market was open (2004, 2010, 2021). Near those dates a cycle week can be shifted by one session. An announcement date that is not a session would map to the next session; none occurs.
+- **208 (`fomc_cycle`), start:** the cycle is undefined before the first announcement in the data (2000-02-02), so there is no position until then. The first target is set on 2000-01-28.
+- **209 (`oil_timing`), timing:** the signal is computed at the close of the first session of each month and traded at t+1, like the other monthly rules (e.g. `vrp_timing`). The previous month's last print (usable the session after it is dated) is always known by then.
+- **209 (`oil_timing`), missing data:** when r cannot be computed (a month without observations, or a non-positive price), exposure is 100%, the same as the "else" branch. In 2000-2026 only one print is non-positive (2020-04-20, -36.98), and it is not a month-end print, so the rule is never affected by it.
