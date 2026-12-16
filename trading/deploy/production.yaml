@@ -1,0 +1,48 @@
+# One trading account. Unknown keys are rejected (a typo cannot disable a limit).
+# PAPER TRADING. Nothing in this repo has passed its pre-registered out-of-sample
+# test yet (see docs/research/FINDINGS.md); treat live money as unjustified.
+account_name: paper-main
+
+broker:
+  name: alpaca          # alpaca | sim (local simulation)
+  mode: paper           # paper | live. live ALSO needs TRADING_LIVE_CONFIRM=I_ACCEPT_REAL_MONEY_RISK
+
+strategy:
+  name: trend_vol       # any registered close-to-close strategy (python run.py alpha list)
+  params: {}
+  universe: null        # null = the strategy's default
+
+capital:
+  fraction: 1.0         # share of account equity the strategy may use
+  max_capital: 10000    # and never more than this many dollars
+
+risk:
+  stop_loss: 0.15                 # per-name, on closes, exit next session
+  trailing_stop: null
+  stop_cooldown: 21
+  max_position_weight: 0.10       # single stocks; SPY is exempt below
+  exempt_from_position_cap: [SPY, XLB, XLE, XLF, XLI, XLK, XLP, XLU, XLV, XLY]
+  max_gross_exposure: 1.0         # no leverage (enforced)
+  max_net_exposure: 1.0
+  portfolio_drawdown_limit: 0.25  # circuit breaker: all cash for breaker_cooldown sessions
+  breaker_cooldown: 21
+  daily_loss_limit: 0.05
+  catastrophic_stop: 0.30         # broker-side GTC stop, fail-safe if this machine is down
+
+orders:
+  whole_shares: true
+  min_order_notional: 25
+  max_order_notional: 5000        # fat-finger guard: one bigger order aborts the run
+  max_turnover: 2.05
+  min_weight_change: 0.005
+  allow_short: false
+
+checks:
+  kill_switch_file: trading/state/KILL
+  require_previous_session_data: true
+  pre_close_window_start_min: 60
+  pre_close_cutoff_min: 12
+  post_close_delay_min: 20
+
+state_dir: trading/state
+alert_webhook_env: TRADING_ALERT_WEBHOOK

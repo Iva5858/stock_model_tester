@@ -1,0 +1,260 @@
+"""Production entry point.
+
+    python -m trading.deploy.main run --config trading/deploy/production.yaml --phase auto
+    python -m trading.deploy.main run ... --phase pre-close --dry-run --force-time
+    python -m trading.deploy.main daemon --config ...      # cloud VM / Docker: loop forever
+    python -m trading.deploy.main status --config ...
+    python -m trading.deploy.main kill on|off --config ...
+    python -m trading.deploy.main flow --amount -500 --config ...   # record a withdrawal
+    python -m trading.deploy.main backtest-risk --config ...        # overlay vs no overlay
+
+``--phase auto`` decides from the exchange clock what (if anything) is due,
+so the scheduler can simply call it every few minutes: on this Mac via
+launchd, on a VM via the ``daemon`` loop or cron. Every phase is idempotent
+per day.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import logging
+import os
+import sys
+import time
+from pathlib import Path
+
+import click
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+os.chdir(ROOT)
+
+from trading.core.config import TradingConfig  # noqa: E402
+
+DEFAULT_CONFIG = "trading/deploy/production.yaml"
+SECRETS = Path("trading/deploy/.secrets.env")
+log = logging.getLogger("trading")
+
+
+def _setup_logging(cfg: TradingConfig) -> None:
+    d = Path(cfg.state_dir) / cfg.account_name
+    d.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
+                        handlers=[logging.StreamHandler(), logging.FileHandler(d / "trader.log")])
+
+
+def load_secrets(path: Path = SECRETS) -> None:
+    """KEY=VALUE lines into the environment (never overrides what is already set)."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+def make_alert(cfg: TradingConfig):
+    url = os.environ.get(cfg.alert_webhook_env)
+
+    def alert(msg: str) -> None:
+        log.warning("ALERT: %s", msg)
+        if not url:
+            return
+        try:
+            import requests
+            requests.post(url, json={"text": msg, "content": msg}, timeout=10)   # Slack / Discord
+        except Exception as e:  # an alert failure must never crash the trader
+            log.error("alert webhook failed: %s", e)
+    return alert
+
+
+def build_trader(cfg: TradingConfig, refresh: bool = True):
+    from trading.deploy.signals import make_closes_fn, make_target_fn
+    from trading.live import get_broker_class
+    from trading.live.trader import Trader
+
+    b = cfg.broker
+    if b.name == "sim":
+        broker = get_broker_class("sim")(Path(b.sim_state_file), b.sim_starting_cash)
+    else:
+        broker = get_broker_class(b.name)(mode=b.mode)
+    today = broker.session().now_et.date()
+    trader = Trader(cfg, broker, make_target_fn(cfg, today, refresh=refresh),
+                    alert_fn=make_alert(cfg))
+    trader.closes_fn = make_closes_fn(lambda: list(broker.positions()), today)
+    return trader
+
+
+def _due_phase(trader) -> str | None:
+    ses = trader.broker.session()
+    if not ses.is_trading_day:
+        return None
+    today = str(ses.now_et.date())
+    mins = (ses.close_et - ses.now_et).total_seconds() / 60
+    c = trader.cfg.checks
+    if c.pre_close_cutoff_min <= mins <= c.pre_close_window_start_min and trader.state.get("last_pre_close") != today:
+        return "pre-close"
+    if mins <= -c.post_close_delay_min and trader.state.get("last_post_close") != today:
+        return "post-close"
+    return None
+
+
+def run_once(cfg: TradingConfig, phase: str, dry_run: bool, force_time: bool) -> dict:
+    trader = build_trader(cfg)
+    if phase == "auto":
+        phase = _due_phase(trader) or "none"
+    if phase == "none":
+        return {"status": "nothing due"}
+    if phase == "pre-close":
+        return trader.pre_close(dry_run=dry_run, force_time=force_time)
+    if phase == "post-close":
+        if dry_run:
+            return {"status": "dry_run", "reason": "post-close changes state; not run in dry-run"}
+        from trading.deploy.signals import splits_today
+        today = trader.broker.session().now_et.date()
+        for sym, ratio in splits_today(list(trader.broker.positions()), today).items():
+            trader.risk.adjust_for_split(sym, ratio)
+            trader.journal.write("split_adjusted", symbol=sym, ratio=ratio)
+        return trader.post_close(force_time=force_time)
+    raise click.BadParameter(f"unknown phase {phase}")
+
+
+@click.group()
+def cli():
+    """Production trading (paper by default)."""
+
+
+def _cfg(path) -> TradingConfig:
+    load_secrets()
+    cfg = TradingConfig.load(path)
+    _setup_logging(cfg)
+    return cfg
+
+
+@cli.command()
+@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+@click.option("--phase", type=click.Choice(["auto", "pre-close", "post-close"]), default="auto")
+@click.option("--dry-run", is_flag=True, help="Compute and log orders; submit nothing.")
+@click.option("--force-time", is_flag=True, help="Ignore the time-of-day window (testing).")
+def run(config_path, phase, dry_run, force_time):
+    """Run whatever phase is due (or the one named)."""
+    cfg = _cfg(config_path)
+    try:
+        res = run_once(cfg, phase, dry_run, force_time)
+    except Exception as e:
+        make_alert(cfg)(f"[{cfg.account_name}] run failed: {type(e).__name__}: {e}")
+        log.exception("run failed")
+        raise SystemExit(1)
+    click.echo(json.dumps(res, indent=1, default=str))
+
+
+@cli.command()
+@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+@click.option("--every", default=300, show_default=True, help="Seconds between checks.")
+def daemon(config_path, every):
+    """Loop forever, running whatever phase is due (for a cloud VM / container)."""
+    cfg = _cfg(config_path)
+    log.info("daemon started for %s (%s, %s)", cfg.account_name, cfg.broker.name, cfg.broker.mode)
+    while True:
+        try:
+            res = run_once(cfg, "auto", dry_run=False, force_time=False)
+            if res.get("status") != "nothing due":
+                log.info("%s", json.dumps(res, default=str)[:2000])
+        except Exception as e:
+            make_alert(cfg)(f"[{cfg.account_name}] daemon run failed: {type(e).__name__}: {e}")
+            log.exception("daemon run failed")
+        time.sleep(every)
+
+
+@cli.command()
+@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+def status(config_path):
+    """Account, positions, risk state and the last journal entries."""
+    cfg = _cfg(config_path)
+    from trading.live import get_broker_class
+    b = cfg.broker
+    broker = (get_broker_class("sim")(Path(b.sim_state_file), b.sim_starting_cash) if b.name == "sim"
+              else get_broker_class(b.name)(mode=b.mode))
+    acct = broker.account()
+    click.echo(f"account {cfg.account_name}  broker {b.name} ({b.mode})  equity ${acct.equity:,.2f}  "
+               f"cash ${acct.cash:,.2f}  kill switch: {'ON' if Path(cfg.checks.kill_switch_file).exists() else 'off'}")
+    for s, q in sorted(broker.positions().items()):
+        click.echo(f"  {s:<6} {q:>10g}")
+    d = Path(cfg.state_dir) / cfg.account_name
+    st = d / "state.json"
+    if st.exists():
+        state = json.loads(st.read_text())
+        click.echo(f"last pre-close {state.get('last_pre_close')}  post-close {state.get('last_post_close')}  "
+                   f"pending {state.get('pending')}")
+    j = d / "journal.jsonl"
+    if j.exists():
+        for line in j.read_text().splitlines()[-5:]:
+            rec = json.loads(line)
+            click.echo(f"  {rec['ts']}  {rec['event']}")
+
+
+@cli.command()
+@click.argument("state", type=click.Choice(["on", "off"]))
+@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+def kill(state, config_path):
+    """Kill switch: 'on' blocks all new orders (existing positions are kept)."""
+    cfg = _cfg(config_path)
+    p = Path(cfg.checks.kill_switch_file)
+    if state == "on":
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"killed at {dt.datetime.now().isoformat()}\n")
+    elif p.exists():
+        p.unlink()
+    click.echo(f"kill switch {state}")
+
+
+@cli.command()
+@click.option("--amount", type=float, required=True, help="Deposit (+) or withdrawal (-), in dollars.")
+@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+def flow(amount, config_path):
+    """Record a deposit/withdrawal so it is not mistaken for a gain/loss."""
+    cfg = _cfg(config_path)
+    from trading.live.trader import Trader
+    Trader(cfg, broker=None, target_fn=None).record_flow(amount)
+    click.echo(f"recorded cash flow {amount:+,.2f}")
+
+
+@cli.command("backtest-risk")
+@click.option("--config", "config_path", default=DEFAULT_CONFIG, show_default=True)
+@click.option("--start", default="2003-01-01", show_default=True)
+@click.option("--end", default="2017-12-31", show_default=True,
+              help="Default stops at the development period: no tuning on the holdout.")
+def backtest_risk(config_path, start, end):
+    """Backtest the configured strategy with and without the configured risk limits."""
+    import warnings
+    warnings.filterwarnings("ignore")
+    from dataclasses import replace
+
+    from data import get_universe
+    from experiments.providers import get_signal_provider
+    from strategy.engine import EngineConfig
+    from strategy.library import get_strategy
+    from trading.backtest.compare import compare_overlays
+    from trading.core.risk import RiskLimits
+
+    cfg = _cfg(config_path)
+    cls = get_strategy(cfg.strategy.name)
+    strat = cls(**cfg.strategy.params)
+    panel = get_universe(cfg.strategy.universe or cls.default_universe, start="2000-01-01", end=None)
+    panel = panel.slice(None, end)
+    inputs = {"execution_lag": 1}
+    for req in cls.requires:
+        inputs[req], _ = get_signal_provider(req)(panel, execution_lag=1)
+    sig = strat.generate(panel, inputs)
+    caps_only = replace(cfg.risk, stop_loss=None, trailing_stop=None, portfolio_drawdown_limit=None,
+                        daily_loss_limit=None)
+    table, _ = compare_overlays(sig, panel, {"caps_only": caps_only, "configured": cfg.risk,
+                                             "stops_only": replace(RiskLimits.disabled(), stop_loss=cfg.risk.stop_loss)},
+                                EngineConfig(cost_bps=5.0), start=start, end=end)
+    click.echo(f"\n{strat.label()} on {panel.name}, {start}..{end} (development period)\n")
+    click.echo(table.round(3).to_string())
+
+
+if __name__ == "__main__":
+    cli()

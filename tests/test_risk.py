@@ -178,3 +178,9 @@ def test_retail_cash_assumptions():
                                                      cash_yield_share=0.0))
     assert full.returns.iloc[-1] == pytest.approx(1.0 * 0.0002)
     assert retail.returns.iloc[-1] == 0.0
+
+
+def test_fresh_state_allows_first_trade():
+    rm = RiskManager(RiskLimits(max_position_weight=0.6))
+    t = rm.filter_target("2024-03-05", pd.Series({"A": 0.5, "B": 0.4}), pd.Series(dtype=float))
+    assert t["A"] == pytest.approx(0.5) and t["B"] == pytest.approx(0.4)

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.stockpredicting.trader</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__REPO__/.venv/bin/python</string>
+    <string>-m</string><string>trading.deploy.main</string>
+    <string>run</string><string>--phase</string><string>auto</string>
+    <string>--config</string><string>__REPO__/trading/deploy/production.yaml</string>
+  </array>
+  <key>WorkingDirectory</key><string>__REPO__</string>
+  <!-- every 5 minutes; the job itself decides (from the exchange clock) whether anything is due -->
+  <key>StartInterval</key><integer>300</integer>
+  <key>StandardOutPath</key><string>__REPO__/trading/state/launchd.out.log</string>
+  <key>StandardErrorPath</key><string>__REPO__/trading/state/launchd.err.log</string>
+  <key>ProcessType</key><string>Background</string>
+</dict>
+</plist>

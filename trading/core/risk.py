@@ -136,7 +136,7 @@ class RiskManager:
 
     @property
     def breaker_active(self) -> bool:
-        return self.state.bar <= self.state.breaker_until
+        return self.state.breaker_until >= 0 and self.state.bar <= self.state.breaker_until
 
     # ── daily check on closing prices ─────────────────────────────────────
     def adjust_for_split(self, name: str, ratio: float) -> None:
@@ -236,7 +236,7 @@ class RiskManager:
         for name, until in S.cooldown_until.items():
             if S.bar <= until and name in t.index and abs(t[name]) > abs(cur[name]):
                 t[name] = cur[name]          # may reduce or hold, never re-enter / add
-        if S.bar == S.halt_increases_on:
+        if S.halt_increases_on >= 0 and S.bar == S.halt_increases_on:
             grow = t.abs() > cur.abs()
             t[grow] = cur[grow]
 

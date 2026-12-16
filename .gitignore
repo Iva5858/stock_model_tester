@@ -15,3 +15,7 @@ TESTING_ADVANCED.md
 strategy_recommendation.yaml
 data/cache/prices/
 data/cache/sec/
+
+# trading pipeline: runtime state and secrets
+trading/state/
+trading/deploy/.secrets.env

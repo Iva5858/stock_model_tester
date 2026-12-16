@@ -1,0 +1,143 @@
+"""Production pipeline: order planning, safety gates, and a simulated multi-day run."""
+import datetime as dt
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from trading.core.config import OrderConfig, TradingConfig  # noqa: E402
+from trading.core.orders import OrderCheckError, check_orders, plan_orders  # noqa: E402
+from trading.live.alpaca_broker import AlpacaBroker  # noqa: E402
+from trading.live.sim_broker import SimBroker  # noqa: E402
+from trading.live.trader import TargetSnapshot, Trader  # noqa: E402
+
+
+def test_planner_rounds_toward_current_and_sells_first():
+    px = pd.Series({"A": 30.0, "B": 7.0, "C": 50.0})
+    orders = plan_orders(pd.Series({"A": 0.5, "B": 0.2}), {"C": 10}, px, 1000.0, OrderConfig())
+    assert [(o.symbol, o.side, o.qty) for o in orders] == [("C", "sell", 10), ("A", "buy", 16), ("B", "buy", 28)]
+    assert sum(o.notional for o in orders if o.side == "buy") <= 0.7 * 1000 + 1e-9
+
+
+def test_planner_refuses_shorts_and_missing_prices():
+    with pytest.raises(OrderCheckError):
+        plan_orders(pd.Series({"A": -0.1}), {}, pd.Series({"A": 10.0}), 1000.0, OrderConfig())
+    with pytest.raises(OrderCheckError):
+        plan_orders(pd.Series({"A": 0.1}), {}, pd.Series({"B": 10.0}), 1000.0, OrderConfig())
+
+
+def test_fat_finger_and_turnover_guards():
+    cfg = OrderConfig(max_order_notional=100)
+    orders = plan_orders(pd.Series({"A": 0.5}), {}, pd.Series({"A": 10.0}), 1000.0, cfg)
+    with pytest.raises(OrderCheckError):
+        check_orders(orders, 1000.0, cfg)
+
+
+def test_config_rejects_typos_and_leverage():
+    with pytest.raises(ValueError):
+        TradingConfig.from_dict({"risk": {"stop_los": 0.1}})
+    with pytest.raises(ValueError):
+        TradingConfig.from_dict({"orders": {"max_order": 1}})
+    cfg = TradingConfig.from_dict({"risk": {"max_gross_exposure": 1.5}})
+    with pytest.raises(ValueError):
+        cfg.validate()
+
+
+def test_live_money_needs_env_confirmation(monkeypatch):
+    monkeypatch.delenv("TRADING_LIVE_CONFIRM", raising=False)
+    monkeypatch.setenv("ALPACA_API_KEY", "x")
+    monkeypatch.setenv("ALPACA_SECRET_KEY", "y")
+    with pytest.raises(PermissionError):
+        AlpacaBroker(mode="live")
+
+
+def test_production_yaml_loads():
+    cfg = TradingConfig.load(Path(__file__).parent.parent / "trading/deploy/production.yaml")
+    assert cfg.broker.mode == "paper"
+
+
+# ── simulated multi-day run ───────────────────────────────────────────────────
+class World:
+    """Prices by day plus a strategy that always wants 50% A / 40% B (rebalances daily)."""
+    def __init__(self):
+        self.days = list(pd.bdate_range("2024-03-04", periods=6))
+        self.px = pd.DataFrame({"A": [100, 100, 100, 80, 80, 80], "B": [50, 50, 50, 50, 50, 50]},
+                               index=self.days, dtype=float)
+        self.i = 1
+
+    def target(self):
+        prev = self.days[self.i - 1]
+        return TargetSnapshot(pd.Series({"A": 0.5, "B": 0.4}), prev, prev, self.px.loc[prev])
+
+
+@pytest.fixture
+def setup(tmp_path):
+    w = World()
+    cfg = TradingConfig.from_dict({
+        "account_name": "t", "state_dir": str(tmp_path / "state"),
+        "broker": {"name": "sim"}, "capital": {"fraction": 1.0, "max_capital": 10000},
+        "risk": {"stop_loss": 0.15, "max_position_weight": 0.6, "daily_loss_limit": None,
+                 "portfolio_drawdown_limit": None, "catastrophic_stop": None},
+        "checks": {"kill_switch_file": str(tmp_path / "KILL")},
+    })
+    broker = SimBroker(tmp_path / "sim.json", starting_cash=10000.0, cost_bps=0)
+
+    def make():
+        return Trader(cfg, broker, w.target)   # a fresh process each phase: state from disk
+
+    def day(i, dry=False):
+        w.i = i
+        broker.clock = dt.datetime.combine(w.days[i].date(), dt.time(15, 20))
+        pre = make().pre_close(dry_run=dry)
+        broker.settle(w.px.loc[w.days[i]])
+        broker.clock = dt.datetime.combine(w.days[i].date(), dt.time(16, 30))
+        post = make().post_close(closes=w.px.loc[w.days[i]])
+        return pre, post
+    return w, cfg, broker, make, day, tmp_path
+
+
+def test_end_to_end_stop_loss_cycle(setup):
+    w, cfg, broker, make, day, tmp = setup
+    pre, post = day(1)
+    assert pre["status"] == "submitted" and broker.positions() == {"A": 50, "B": 80}
+    day(2)
+    pre, post = day(3)                                  # A closes at 80: -20% from entry 100
+    assert post["risk_action"]["exit"] == ["A"]
+    pre, _ = day(4)                                     # next session sells A, B stays
+    a_orders = [(o["side"], o["qty"]) for o in pre["orders"] if o["symbol"] == "A"]
+    assert a_orders == [("sell", 50)]                   # (B is trimmed to 40% of the smaller sleeve)
+    assert "A" not in broker.positions()
+    pre, _ = day(5)                                     # cooldown: strategy still wants A, not bought
+    assert all(o["symbol"] != "A" for o in pre["orders"])
+
+
+def test_gates_kill_switch_stale_data_and_idempotence(setup):
+    w, cfg, broker, make, day, tmp = setup
+    w.i = 1
+    broker.clock = dt.datetime.combine(w.days[1].date(), dt.time(15, 20))
+    (tmp / "KILL").write_text("x")
+    assert make().pre_close()["reason"] == "kill switch file present"
+    (tmp / "KILL").unlink()
+    broker.clock = dt.datetime.combine(w.days[1].date(), dt.time(10, 0))
+    assert "too early" in make().pre_close()["reason"]
+    broker.clock = dt.datetime.combine(w.days[1].date(), dt.time(15, 55))
+    assert "too late" in make().pre_close()["reason"]
+    broker.clock = dt.datetime.combine(w.days[2].date(), dt.time(15, 20))  # data still from day 0
+    assert "stale data" in make().pre_close()["reason"]
+    broker.clock = dt.datetime.combine(w.days[1].date(), dt.time(15, 20))
+    assert make().pre_close(dry_run=True)["status"] == "dry_run" and broker.positions() == {}
+    assert make().pre_close()["status"] == "submitted"
+    assert make().pre_close()["reason"] == "already ran today"
+
+
+def test_cash_flow_goes_to_reserve(setup):
+    w, cfg, broker, make, day, tmp = setup
+    day(1)
+    t = make()
+    cap0 = t.capital(broker.account().equity)
+    broker.st["cash"] += 5000
+    t.record_flow(5000)
+    assert make().capital(broker.account().equity) == pytest.approx(cap0)

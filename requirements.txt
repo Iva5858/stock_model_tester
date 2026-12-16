@@ -44,3 +44,5 @@ pyarrow>=14.0
 matplotlib>=3.8
 tabulate>=0.9
 lxml>=5.0
+alpaca-py>=0.43
+requests>=2.31

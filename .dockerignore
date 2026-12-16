@@ -1,0 +1,8 @@
+.venv
+.env
+.git
+data/cache
+results
+trading/state
+trading/deploy/.secrets.env
+graphify-out
