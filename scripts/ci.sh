@@ -19,7 +19,7 @@ step "tests"
 "$PY" -m pytest -q -p no:cacheprovider 2>&1 | tail -3 || fail=1
 
 step "secrets in diff vs $BASE"
-if git diff "$BASE"...HEAD -- . ':(exclude)*.example' | grep -nE '^\+.*(APCA-|PK[A-Z0-9]{16,}|discord(app)?\.com/api/webhooks/[0-9]{15,}/|hooks\.slack\.com/services/T[A-Z0-9]{8,}/|sk-ant-[a-zA-Z0-9])' ; then
+if git diff "$BASE"...HEAD -- . ':(exclude)*.example' ':(exclude)scripts/ci.sh' | grep -nE '^\+.*(APCA-|PK[A-Z0-9]{16,}|discord(app)?\.com/api/webhooks/[0-9]{15,}/|hooks\.slack\.com/services/T[A-Z0-9]{8,}/|sk-ant-[a-zA-Z0-9])' ; then
   echo "FAIL: something that looks like a key or webhook URL is in the diff"; fail=1
 else echo "ok"; fi
 if git ls-files | grep -E '(^|/)\.secrets\.env$'; then echo "FAIL: secrets file is tracked"; fail=1; fi
