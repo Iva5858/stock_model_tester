@@ -13,10 +13,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .base import BaseStrategy, StrategySignal, eligible, register_strategy
+from .base import HEDGE, BaseStrategy, StrategySignal, eligible, register_strategy, without
 
 MAX_WEIGHT = 0.10
-HEDGE = "SPY"
 
 
 def _event_book(picks: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
@@ -72,9 +71,7 @@ class EarningsSeason(BaseStrategy):
         k = _sessions_since_last(ear.notna())
         # expected E = d0 + quarter = known - 1 + quarter; hold while E-lead <= t <= E+after
         lo, hi = p["quarter"] - 1 - p["lead"], p["quarter"] - 1 + p["after"]
-        ok = eligible(panel)
-        if HEDGE in ok.columns:
-            ok[HEDGE] = False
+        ok = without(eligible(panel))
         picks = (k >= lo) & (k <= hi) & ok
         w, n = _event_book(picks)
         return StrategySignal(w, diagnostics={"avg_names": float(n.mean())})
@@ -116,9 +113,7 @@ class DividendIncrease(BaseStrategy):
             pos = pos[pos < len(events.index)]
             events.iloc[pos, events.columns.get_loc(col)] = True
         k = _sessions_since_last(events)
-        ok = eligible(panel)
-        if HEDGE in ok.columns:
-            ok[HEDGE] = False
+        ok = without(eligible(panel))
         picks = (k >= 0) & (k < p["hold"]) & ok
         w, n = _event_book(picks)
         return StrategySignal(w, diagnostics={"avg_names": float(n.mean()),

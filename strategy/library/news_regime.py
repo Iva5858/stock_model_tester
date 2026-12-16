@@ -38,7 +38,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .base import BaseStrategy, StrategySignal, register_strategy
+from .base import (BaseStrategy, StrategySignal, brief_frame, brief_row, empty_briefs, register_strategy,
+                   write_row)
 
 
 def _pct(x: pd.Series) -> pd.Series:
@@ -154,13 +155,6 @@ class NewsRegime(BaseStrategy):
                 and panel.sectors.get(t, "") not in ("", "Index", "Unknown")}
         return stocks, etfs
 
-    @staticmethod
-    def _frame(inputs) -> pd.DataFrame:
-        f = (inputs or {}).get("news_brief")
-        if f is None or len(f) == 0:
-            return pd.DataFrame(columns=["brief"], index=pd.DatetimeIndex([]))
-        return f.sort_index()
-
     # ── backtest path ──────────────────────────────────────────────────────
     def generate(self, panel, inputs=None) -> StrategySignal:
         """A brief written at time t can first be traded at the close of t's
@@ -169,19 +163,16 @@ class NewsRegime(BaseStrategy):
         one mapped to the same row."""
         idx = panel.close.index
         targets = pd.DataFrame(np.nan, index=idx, columns=panel.close.columns)
-        frame = self._frame(inputs)
+        frame = brief_frame(inputs)
         used = 0
         for t, brief in frame["brief"].items():
-            pos = idx.searchsorted(pd.Timestamp(t.date()), side="left") - 1
-            if pos < 0:
+            row = brief_row(idx, t)
+            if row is None:
                 continue
-            row = idx[pos]
             stocks, etfs = self._tradable(panel, row)
             w = brief_to_weights(brief, stocks, etfs, self.params,
                                  quant_view(panel, row, (inputs or {}).get("fundamentals")))
-            targets.loc[row] = 0.0
-            if len(w):
-                targets.loc[row, w.index] = w.values
+            write_row(targets, row, w)
             used += 1
         return StrategySignal(targets=targets, diagnostics={"briefs_used": used})
 
@@ -190,7 +181,7 @@ class NewsRegime(BaseStrategy):
         """Weights from the newest brief written at or before ``now`` (US/Eastern,
         naive), and the time that decision was made. A missing or stale brief
         means cash, decided at the start of today (so it trades once)."""
-        frame = self._frame(inputs)
+        frame = brief_frame(inputs)
         frame = frame[frame.index <= now]
         row = panel.close.index[-1]
         cash = pd.Series(0.0, index=["SPY"])
@@ -223,6 +214,6 @@ class NewsRegime(BaseStrategy):
                                                for t in top.index]}
             rows.append((d + pd.Timedelta(hours=30), brief))
         if not rows:
-            return {"news_brief": pd.DataFrame(columns=["brief"], index=pd.DatetimeIndex([]))}
+            return {"news_brief": empty_briefs()}
         idx = pd.DatetimeIndex([r[0] for r in rows])
         return {"news_brief": pd.DataFrame({"brief": [r[1] for r in rows]}, index=idx)}

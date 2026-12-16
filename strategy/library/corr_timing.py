@@ -14,9 +14,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .base import BaseStrategy, StrategySignal, eligible, rebalance_mask, register_strategy, sparse_targets
+from .base import (HEDGE, BaseStrategy, StrategySignal, eligible, rebalance_mask, register_strategy,
+                   sparse_targets)
 
-HEDGE = "SPY"
 
 
 def average_correlation(returns: pd.DataFrame, valid: pd.DataFrame, window: int = 63) -> pd.Series:

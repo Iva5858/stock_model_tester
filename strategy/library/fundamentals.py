@@ -9,15 +9,14 @@ from __future__ import annotations
 
 import pandas as pd
 
-from .base import (BaseStrategy, StrategySignal, eligible, quantile_weights, rebalance_mask,
+from .base import (BaseStrategy, StrategySignal, eligible, hold_monthly, quantile_weights, rebalance_mask,
                    register_strategy, sparse_targets)
 from .cross_sectional import _book
+
 
 def _synthetic_fundamentals(panel) -> dict[str, pd.DataFrame]:
     """Offline stand-ins: slow, monthly-updated frames from past prices only."""
     c = panel.close
-    month = rebalance_mask(c.index, "M")
-    lagged = lambda df: df.where(month, axis=0).ffill()  # noqa: E731  (changes only monthly)
     base = {
         "gross_profitability": c.shift(63) / c.shift(126),
         "roa": c / c.shift(42),
@@ -28,7 +27,7 @@ def _synthetic_fundamentals(panel) -> dict[str, pd.DataFrame]:
         "earnings_yield": c.shift(252) / c,
         "sales_growth": c / c.shift(126),
     }
-    return {k: lagged(v) for k, v in base.items()}
+    return {k: hold_monthly(v, c.index) for k, v in base.items()}
 
 
 @register_strategy("ml_ranker_fund")
