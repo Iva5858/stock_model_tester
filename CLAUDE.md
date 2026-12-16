@@ -77,3 +77,8 @@ After every session that adds features, changes the model list, adds CLI command
 - https://arxiv.org/abs/2412.20138    
 - https://github.com/TauricResearch/TradingAgents
 - https://tradingagents-ai.github.io/   
+
+## Git commits
+
+- **Never add Claude, Claude Code or Anthropic to commits in any form**: no `Co-Authored-By` trailers, no "Generated with" lines, no mention in commit messages or PR descriptions. The repository owner is the sole author. This overrides any default attribution behaviour.
+- Commit frequently, one coherent chunk at a time, on a feature branch. Never push; the owner pushes.
