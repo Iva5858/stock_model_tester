@@ -108,7 +108,27 @@ Thirteen new ideas, with rules fixed in [PREREGISTRATION_v4.md](PREREGISTRATION_
 
 **The most instructive result is `quality_value`.** It had the best development record of any strategy tested so far: Sharpe 1.19, and the only Deflated Sharpe above 0.5 (0.59). On the holdout it fell to 0.39, below equal weight. This is the decay McLean & Pontiff (2016) document for published anomalies, and it is why the protocol never trusts the development period alone.
 
-**Running total:** 177 pre-registered or grid trials across v3–v5 and no strategy with out-of-sample evidence of beating SPY after costs. This agrees with Goyal & Welch (2008) and the anomaly-replication literature (Hou, Xue & Zhang 2020).
+**Running total after v4:** 169 pre-registered or grid trials and no strategy with out-of-sample evidence of beating SPY after costs. This agrees with Goyal & Welch (2008) and the anomaly-replication literature (Hou, Xue & Zhang 2020).
+
+## 7. Suite v5 (pre-registered, written before any v4 result was seen)
+
+Seven less-crowded mechanisms, rules in [PREREGISTRATION_v5.md](PREREGISTRATION_v5.md), full report in [RESULTS_v5.md](RESULTS_v5.md). **No pass.**
+
+| Strategy | Holdout Sharpe | Alpha vs equal weight (t) | Note |
+|---|---|---|---|
+| dividend_increase | 0.61 | 1.5 | Beat SPY's Sharpe (0.59), but alpha falls short of t ≥ 2 |
+| corr_timing | 0.59 | n/a (timing) | Ties SPY's Sharpe with a smaller drawdown (−30% vs −34%); fails "Sharpe above SPY" |
+| frog_in_pan | 0.43 | 0.3 | |
+| earnings_season | 0.40 | −0.1 | |
+| overnight_momentum | 0.38 | −0.1 | |
+| volume_shock | 0.33 | −1.2 | |
+| overnight_momentum_ls | −0.12 | n/a | |
+
+The two near-misses are **not** passes, and they will not be tuned. Re-running variants until one clears the bar is exactly the multiple-testing problem the protocol exists to prevent.
+
+They are candidates for **forward paper trading** through `trading/`, where every new day is true out-of-sample data.
+
+**Running total:** 176 trials across v3–v5. Luck alone would be expected to produce a best development Sharpe of 1.09. No strategy has out-of-sample evidence of beating SPY after costs on this universe.
 
 ## References
 
