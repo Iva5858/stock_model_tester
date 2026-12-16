@@ -1,7 +1,7 @@
 """Jordan as a read-only Discord bot: answers slash commands in the trading channel.
 
-    /strategies   every account that is running, its strategy, the strategy's status
-                  line from docs/STRATEGIES.md and its P&L since start vs SPY
+    /strategies   every account that is running: what its strategy does and its verdict
+                  in plain words (both from docs/STRATEGIES.md), and its P&L since start vs SPY
     /status       the scoreboard (each account since its start, against SPY)
 
 The webhook in ``notify.py`` still posts the alerts and digests; this process only
@@ -58,6 +58,36 @@ def strategy_status(md_text: str) -> dict[str, str]:
     return out
 
 
+def strategy_what(md_text: str) -> dict[str, str]:
+    """Strategy name -> the plain-English "What:" line of its ``### `name` `` section."""
+    out: dict[str, str] = {}
+    name = None
+    for line in md_text.splitlines():
+        m = re.match(r"^### `([^`]+)`", line)
+        if m:
+            name = m.group(1)
+            continue
+        if line.startswith("#"):
+            name = None
+        elif name and name not in out and line.startswith("- **What:**"):
+            out[name] = re.sub(r"\*\*(.+?)\*\*", r"\1", line[len("- **What:**"):]).strip()
+    return out
+
+
+def plain_verdict(status: str) -> str:
+    """The summary-table status cell in a few plain words."""
+    s = status.lower()
+    if s.startswith("pass"):
+        return "✅ passed its test on unseen 2018–2026 data" + (", but the result is fragile" if "fragile" in s else "")
+    if s.startswith("near-miss"):
+        return "🟡 just missed its test on unseen 2018–2026 data; now trading paper money"
+    if s.startswith("failed"):
+        return "❌ failed its test; kept running as a comparison"
+    if "forward test only" in s or "no backtest" in s:
+        return "🧪 can't be backtested, so it is judged on paper trading from now on"
+    return status
+
+
 def _accounts(accounts_dir: Path) -> list[TradingConfig]:
     return [TradingConfig.load(str(p)) for p in sorted(Path(accounts_dir).glob("*.yaml"))]
 
@@ -66,7 +96,8 @@ def strategies_text(accounts_dir: Path, md_path: Path = STRATEGIES_MD, today: dt
     """The /strategies answer: running accounts grouped by broker, each with its
     strategy, the status line from STRATEGIES.md and its return since start."""
     cfgs = _accounts(accounts_dir)
-    status = strategy_status(md_path.read_text()) if md_path.exists() else {}
+    md = md_path.read_text() if md_path.exists() else ""
+    status, what = strategy_status(md), strategy_what(md)
     state_dir = cfgs[0].state_dir if cfgs else "trading/state"
     perf = {r["account"]: r for r in sb.scoreboard(state_dir, [c.account_name for c in cfgs])}
     live = [c for c in cfgs if c.broker.mode == "live"]
@@ -82,13 +113,12 @@ def strategies_text(accounts_dir: Path, md_path: Path = STRATEGIES_MD, today: dt
         lines.append(f"\n**{title}**")
         for c in members:
             name = c.strategy.name
-            st = status.get(name)
-            st = st if st else "⚠️ not in STRATEGIES.md"
+            st = plain_verdict(status[name]) if status.get(name) else "⚠️ not in STRATEGIES.md"
             p = perf.get(c.account_name) or {}
             since = sb.since_start_text(p) or ("1 close so far" if p.get("days") == 1 else "no closes yet")
             extra = (" 🪦 retired" if p.get("retired") else "") + (" 💵 LIVE" if c.broker.mode == "live" else "")
-            lines.append(f"• **{c.account_name}** → `{name}`{extra}: {st} _({since})_")
-    lines.append("\n_Status lines come from docs/STRATEGIES.md on the deployed branch._")
+            lines.append(f"• **{c.account_name}**{extra}: {st}\n  {what.get(name, '(no description)')} _({since})_")
+    lines.append("\n_Descriptions and verdicts come from docs/STRATEGIES.md on the deployed branch. All accounts trade paper money only._")
     return "\n".join(lines)
 
 
