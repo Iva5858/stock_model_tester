@@ -60,12 +60,18 @@ class BacktestOutput:
 
 
 def run_backtest(targets: pd.DataFrame, returns: pd.DataFrame, rf_daily: pd.Series | None = None,
-                 config: EngineConfig | None = None, session: str = "cc") -> BacktestOutput:
+                 config: EngineConfig | None = None, session: str = "cc",
+                 risk=None, prices: pd.DataFrame | None = None) -> BacktestOutput:
     """Simulate a book that trades to ``targets`` and earns ``returns``.
 
     ``targets`` and ``returns`` must share index and columns. ``returns`` is
     the per-day return of each asset over the session being held (close to
     close for ``session="cc"``, previous close to open for ``"co"``).
+
+    ``risk`` is an optional risk overlay (``trading.core.risk.RiskManager``
+    or anything with ``on_close``, ``filter_target`` and ``on_fill``); it
+    needs closing ``prices``. Exits it demands are executed with the same
+    execution lag as strategy trades. Supported for ``session="cc"`` only.
     """
     cfg = config or EngineConfig()
     targets = targets.reindex(index=returns.index, columns=returns.columns)
@@ -97,6 +103,15 @@ def run_backtest(targets: pd.DataFrame, returns: pd.DataFrame, rf_daily: pd.Seri
     nexp = np.zeros(n)
     npos = np.zeros(n)
     w = np.zeros(m)
+    if risk is not None:
+        if session != "cc":
+            raise ValueError("risk overlay is only supported for close-to-close strategies")
+        if prices is None:
+            raise ValueError("risk overlay needs closing prices")
+        P = prices.reindex(index=idx, columns=returns.columns).to_numpy(dtype=float)
+        cols = returns.columns
+    pending: dict[int, dict] = {}   # bar -> {"exit": set, "liquidate": bool}
+    equity = 1.0
 
     if session == "co":
         # Positions opened at the close of d-1, closed at the open of d:
@@ -126,15 +141,35 @@ def run_backtest(targets: pd.DataFrame, returns: pd.DataFrame, rf_daily: pd.Seri
             denom = 1.0 + port
             if denom > 0:
                 w = w * (1.0 + R[t]) / denom
-            # 3) trade to target at today's close
+            # 3) risk overlay judges today's close; its exits trade after the lag
+            if risk is not None:
+                eq_close = equity * (1.0 + port - borrow)
+                act = risk.on_close(idx[t], pd.Series(P[t], index=cols), pd.Series(w, index=cols), eq_close)
+                if act["exit"] or act["liquidate"]:
+                    slot = pending.setdefault(t + cfg.execution_lag, {"exit": set(), "liquidate": False})
+                    slot["exit"].update(act["exit"])
+                    slot["liquidate"] |= act["liquidate"]
+            # 4) trade to target at today's close
             tr = 0.0
-            if is_trade[t]:
-                tr = float(np.abs(T[t] - w).sum())
-                w = T[t].copy()
+            forced = pending.pop(t, None)
+            if is_trade[t] or forced is not None:
+                new = T[t].copy() if is_trade[t] else w.copy()
+                if forced is not None:
+                    if forced["liquidate"]:
+                        new[:] = 0.0
+                    for name in forced["exit"]:
+                        new[cols.get_loc(name)] = 0.0
+                if risk is not None:
+                    before = pd.Series(w, index=cols)
+                    new = risk.filter_target(idx[t], pd.Series(new, index=cols), before).reindex(cols).to_numpy()
+                    risk.on_fill(pd.Series(P[t], index=cols), before, pd.Series(new, index=cols))
+                tr = float(np.abs(new - w).sum())
+                w = new
             c = tr * cost_rate + borrow
             gross[t] = port
             net[t] = port - c
             turn[t], costs[t] = tr, c
+            equity *= 1.0 + net[t]
     else:
         raise ValueError(f"Unknown session '{session}'")
 
