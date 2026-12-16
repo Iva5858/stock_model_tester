@@ -27,7 +27,7 @@ _PROVIDED: dict = {}
 _REFRESHED: dict = {}
 _NEVER_CACHE = {"news_brief"}      # files that change during the day (morning and afternoon briefs)
 # slow downloads of slow-moving data: refreshed at most weekly, tracked on disk across runs
-_REFRESH_DAYS = {"fundamentals": 7, "ml_scores_fund": 7, "sue": 7, "net_payout": 7, "insider_buys": 1}
+_REFRESH_DAYS = {"fundamentals": 7, "ml_scores_fund": 7, "sue": 7, "net_payout": 7, "insider_buys": 1, "accounting": 7}
 _STAMPS = Path("trading/state/provider_refresh.json")
 
 
