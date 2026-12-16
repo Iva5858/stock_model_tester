@@ -201,3 +201,28 @@ def test_size_change_prepanel_10k_counts_toward_validity():
     f, _ = size_change_frame(frame(rows), IDX, ["A"])
     assert f["A"].loc["2010-01-04"] == pytest.approx(np.log(3.0))
     assert np.isnan(f["A"].loc["2010-12-02"])
+
+
+# ── point-in-time ticker -> CIK segments ─────────────────────────────────────
+
+def test_cik_segments_reorganisation_and_stray_symbols():
+    from data.sec_filings import cik_segments
+
+    ts = pd.Timestamp
+    counts = pd.DataFrame([
+        {"cik": 10, "year": 2006, "n": 50, "first": ts("2006-01-05")},
+        {"cik": 10, "year": 2018, "n": 40, "first": ts("2006-01-05")},
+        {"cik": 10, "year": 2012, "n": 30, "first": ts("2006-01-05")},
+        {"cik": 99, "year": 2012, "n": 2, "first": ts("2012-03-01")},   # stray: never dominant
+        {"cik": 20, "year": 2019, "n": 30, "first": ts("2019-04-12")},
+        {"cik": 10, "year": 2019, "n": 5, "first": ts("2006-01-05")},
+    ])
+    segs = cik_segments(counts, current_cik=20, current_first=ts("2019-03-01"))
+    assert segs == [(10, None), (20, ts("2019-04-12"))]
+    # today's CIK with no insider rows, started after the others -> appended
+    segs = cik_segments(counts, current_cik=30, current_first=ts("2026-07-01"))
+    assert segs[-1] == (30, ts("2026-07-01"))
+    # an older, unrelated owner of a reused ticker is not appended
+    assert cik_segments(counts, current_cik=40, current_first=ts("1996-01-01"))[-1][0] == 20
+    # no insider data: today's map alone
+    assert cik_segments(pd.DataFrame(), current_cik=7, current_first=None) == [(7, None)]

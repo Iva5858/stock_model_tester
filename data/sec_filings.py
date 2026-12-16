@@ -17,8 +17,11 @@ Caveats (point in time)
 -----------------------
 * The ticker map is today's; a company whose CIK changed (re-incorporation,
   spin-off successor) only has the filings of its current CIK.
-* A delisted company is matched only if its ticker is still in the map
-  (a reused ticker would match the new owner's CIK).
+* ``load_filings`` repairs most of that with point-in-time ticker -> CIK
+  segments from the insider-trading data sets (2006 onward, see
+  ``ticker_cik_segments``): predecessor CIKs of holding-company
+  reorganisations and the old owners of reused tickers. Before 2006 the
+  earliest 2006 CIK is assumed; a ticker never in either source is unmatched.
 * Before about 2002 EDGAR stores no acceptance time, only the filing date
   at 00:00 Eastern; callers must treat that as "time unknown".
 * ``acceptanceDateTime`` is UTC (trailing "Z"; checked: Apple's 16:30 ET
@@ -188,6 +191,70 @@ def load_earnings_filings(tickers: list[str] | None = None, refresh: bool = Fals
 
 # ── every filing's metadata (v9 filing-event signals) ───────────────────────
 
+SEGMENTS_VERSION = 2
+
+
+def _insider_symbol_counts() -> pd.DataFrame:
+    """(sym, cik, year) -> number of insider P/S rows, from the cached
+    insider data sets (empty if they are not cached)."""
+    from .sec_insider import PARSED_DIR, PARSER_VERSION, normalize_ticker
+
+    files = sorted(f for f in PARSED_DIR.glob(f"*_v{PARSER_VERSION}.parquet"))
+    if not files:
+        return pd.DataFrame(columns=["sym", "cik", "first", "year", "n"])
+    d = pd.concat([pd.read_parquet(f, columns=["issuer_cik", "issuer_symbol", "filing_date"])
+                   for f in files], ignore_index=True).dropna()
+    d["sym"] = d["issuer_symbol"].astype(str).map(normalize_ticker)
+    d["cik"] = d["issuer_cik"].astype(int)
+    d["year"] = d["filing_date"].dt.year
+    first = d.groupby(["sym", "cik"])["filing_date"].min().rename("first")
+    out = d.groupby(["sym", "cik", "year"]).size().rename("n").reset_index()
+    return out.merge(first.reset_index(), on=["sym", "cik"])
+
+
+def cik_segments(counts: pd.DataFrame, current_cik: int | None,
+                 current_first: pd.Timestamp | None) -> list[tuple[int, pd.Timestamp | None]]:
+    """Point-in-time CIKs of one ticker as ``[(cik, start), ...]`` sorted by
+    start; each runs until the next one's start (the first runs from the
+    beginning of time).
+
+    ``counts``: that ticker's rows of ``_insider_symbol_counts``. A CIK counts
+    only if it files the most insider rows under the ticker in some year
+    (so a stray mistyped symbol never takes over); it starts on its first
+    insider filing under the ticker. ``current_cik`` (today's SEC map) is
+    appended from ``current_first`` (its first filing) when it is not among
+    them and started later than all of them; with no insider data it is used
+    alone.
+    """
+    segs: list[tuple[int, pd.Timestamp | None]] = []
+    if len(counts):
+        dom = counts.sort_values(["year", "n", "cik"], ascending=[True, False, True]) \
+            .drop_duplicates("year")["cik"].unique()
+        firsts = counts.drop_duplicates("cik").set_index("cik")["first"]
+        segs = sorted(((int(c), pd.Timestamp(firsts[c])) for c in dom), key=lambda x: x[1])
+    if current_cik is not None and current_cik not in [c for c, _ in segs]:
+        if not segs:
+            segs = [(current_cik, None)]
+        elif current_first is not None and current_first > segs[-1][1]:
+            segs.append((current_cik, pd.Timestamp(current_first)))
+    if segs:
+        segs[0] = (segs[0][0], None)
+    return segs
+
+
+def _segment_filings(segs, refresh: bool, cache_dir: Path) -> pd.DataFrame:
+    frames = []
+    for k, (cik, start) in enumerate(segs):
+        f = filings_frame(company_filings(cik, refresh=refresh, cache_dir=cache_dir))
+        when = f["accepted_et"].fillna(f["filingDate"])
+        keep = pd.Series(True, index=f.index)
+        if start is not None:
+            keep &= when >= start
+        if k + 1 < len(segs):
+            keep &= when < segs[k + 1][1]
+        frames.append(f[keep])
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=FILINGS_COLUMNS[1:])
+
 FILINGS_COLUMNS = ["ticker", "cik", "form", "items", "accessionNumber", "filingDate", "reportDate",
                    "accepted_et", "size"]
 
@@ -213,39 +280,52 @@ def load_filings(tickers: list[str] | None = None, forms: tuple[str, ...] | list
 
     Columns: ticker, cik, form, items (comma-separated 8-K items), accessionNumber,
     filingDate, reportDate, accepted_et (naive Eastern), size (bytes of the whole
-    submission). ``forms`` filters the form types (exact match). The parsed rows of
-    all forms are cached in ``filings_all.parquet``; tickers not yet in the cache are
-    added from the cached submissions JSON (downloading only missing pages).
+    submission). ``forms`` filters the form types (exact match). Each ticker's
+    filings come from its point-in-time CIK segments (``cik_segments``); the
+    segments are in ``df.attrs["segments"]``. The parsed rows of all forms are
+    cached in ``filings_all.parquet``; tickers not yet in the cache are added from
+    the cached submissions JSON (downloading only missing pages).
     Unmatched tickers are listed in ``df.attrs["unmatched"]``.
     """
     cache_dir = Path(cache_dir)
     tickers = list(tickers) if tickers is not None else snapshot_tickers()
     out_path, meta_path = cache_dir / "filings_all.parquet", cache_dir / "filings_all_meta.json"
     cached, done, unmatched = pd.DataFrame(columns=FILINGS_COLUMNS), set(), []
+    segments: dict = {}
     if out_path.exists() and meta_path.exists() and not refresh:
-        cached = pd.read_parquet(out_path)
         meta = json.loads(meta_path.read_text())
-        done, unmatched = set(meta["done"]), list(meta["unmatched"])
+        if meta.get("version") == SEGMENTS_VERSION:
+            cached = pd.read_parquet(out_path)
+            done, unmatched, segments = set(meta["done"]), list(meta["unmatched"]), meta["segments"]
     missing = [t for t in dict.fromkeys(tickers) if t not in done and t not in unmatched]
     if missing:
         cmap = ticker_to_cik(refresh=refresh, cache_dir=cache_dir)
+        counts = _insider_symbol_counts()
+        by_sym = dict(tuple(counts.groupby("sym"))) if len(counts) else {}
         frames = [cached] if len(cached) else []
         for i, t in enumerate(missing):
             cik = cmap.get(t.upper()) or cmap.get(t.upper().replace("-", ""))
-            if cik is None:
+            first = None
+            if cik is not None:
+                acc = filings_frame(company_filings(cik, refresh=refresh, cache_dir=cache_dir))
+                first = acc["accepted_et"].fillna(acc["filingDate"]).min() if len(acc) else None
+            segs = cik_segments(by_sym.get(t.upper(), pd.DataFrame()), cik, first)
+            if not segs:
                 unmatched.append(t)
                 continue
             if i % 50 == 0:
                 logger.info("EDGAR filings %d/%d (%s)", i, len(missing), t)
-            f = filings_frame(company_filings(cik, refresh=refresh, cache_dir=cache_dir))
+            f = _segment_filings(segs, refresh, cache_dir)
             f.insert(0, "ticker", t)
             frames.append(f)
             done.add(t)
+            segments[t] = [[c, None if s is None else str(s)] for c, s in segs]
         cached = pd.concat(frames, ignore_index=True)[FILINGS_COLUMNS] if frames else cached
         cached = cached.sort_values(["ticker", "accepted_et"], kind="stable").reset_index(drop=True)
         cache_dir.mkdir(parents=True, exist_ok=True)
         cached.to_parquet(out_path)
-        meta_path.write_text(json.dumps({"done": sorted(done), "unmatched": sorted(set(unmatched))}))
+        meta_path.write_text(json.dumps({"version": SEGMENTS_VERSION, "done": sorted(done),
+                                         "unmatched": sorted(set(unmatched)), "segments": segments}))
         if unmatched:
             logger.warning("No CIK for %d tickers: %s", len(unmatched), sorted(set(unmatched)))
     df = cached[cached["ticker"].isin(tickers)]
@@ -253,4 +333,5 @@ def load_filings(tickers: list[str] | None = None, forms: tuple[str, ...] | list
         df = df[df["form"].isin(list(forms))]
     df = df.reset_index(drop=True)
     df.attrs["unmatched"] = sorted(t for t in set(unmatched) if t in set(tickers))
+    df.attrs["segments"] = {t: segments[t] for t in tickers if t in segments}
     return df
