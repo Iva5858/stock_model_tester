@@ -155,6 +155,14 @@ class Notifier:
             self._store(st)
         return ok
 
+    def get(self, key: str, default=None):
+        return self._load().get(key, default)
+
+    def set(self, key: str, value) -> None:
+        st = self._load()
+        st[key] = value
+        self._store(st)
+
     def last_equity(self, account: str) -> float | None:
         return self._load().get("equity", {}).get(account)
 
@@ -203,7 +211,8 @@ def format_pre_close(account: str, res: dict) -> str | None:
     return "\n".join(lines)
 
 
-def format_post_close(account: str, res: dict, prev_equity: float | None) -> str | None:
+def format_post_close(account: str, res: dict, prev_equity: float | None,
+                      since_start: str | None = None) -> str | None:
     if res.get("status") != "done":
         return None
     eq = float(res.get("equity", 0.0))
@@ -211,6 +220,8 @@ def format_post_close(account: str, res: dict, prev_equity: float | None) -> str
     if prev_equity:
         chg = eq - prev_equity
         line += f", day {'+' if chg >= 0 else '−'}{_money(abs(chg))} ({chg / prev_equity:+.2%})"
+    if since_start:
+        line += f"; {since_start}"
     act = res.get("risk_action") or {}
     if res.get("retired"):
         r = res["retired"]
