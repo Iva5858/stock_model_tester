@@ -28,11 +28,10 @@ import logging
 import numpy as np
 import pandas as pd
 
+from experiments.providers import register_signal_provider
 from models import get_model_class
 
 logger = logging.getLogger(__name__)
-
-from experiments.providers import get_signal_provider, register_signal_provider  # noqa: F401,E402
 
 
 def _first_day_of_month(index: pd.DatetimeIndex) -> pd.Series:

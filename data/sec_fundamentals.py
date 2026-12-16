@@ -79,6 +79,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ._http import USER_AGENT
+
 logger = logging.getLogger(__name__)
 
 SEC_CACHE = Path(__file__).parent / "cache" / "sec"
@@ -88,8 +90,6 @@ TICKER_MAP_PATH = SEC_CACHE / "company_tickers.json"
 ACTIONS_CLOSE_PATH = SEC_CACHE / "yf_close_unadjusted.parquet"
 ACTIONS_SPLITS_PATH = SEC_CACHE / "yf_splits.parquet"
 
-# Generic contact on purpose: SEC asks automated clients for a User-Agent.
-USER_AGENT = "stock-research-script admin@example.org"
 MIN_INTERVAL = 0.15          # seconds between requests (< 8 requests / second)
 ANNUAL_FORMS = ("10-K", "10-K/A")
 # Data-quality floor: share counts under one million are tagging errors in this

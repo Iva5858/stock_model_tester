@@ -31,6 +31,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from ._http import USER_AGENT
+
 logger = logging.getLogger(__name__)
 
 CACHE_DIR = Path(__file__).parent / "cache" / "sec" / "insider"
@@ -39,7 +41,6 @@ PARSED_DIR = CACHE_DIR / "parsed"
 LISTING_URL = "https://www.sec.gov/data-research/sec-markets-data/insider-transactions-data-sets"
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SEC_ROOT = "https://www.sec.gov"
-USER_AGENT = "stock-research-script admin@example.org"
 MIN_INTERVAL = 0.15          # seconds between requests (< 8 per second)
 KEEP_CODES = ("P", "S")      # open-market purchases and sales
 PARSER_VERSION = 1

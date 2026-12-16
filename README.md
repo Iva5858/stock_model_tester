@@ -274,7 +274,7 @@ All classifiers use `task = "classification"` and automatically select classific
 |------|-------------|
 | `Ensemble` | Equal-weight average of all regression model predictions at one horizon. Run via `ensemble --ticker AAPL`. The literature finds combinations usually beat individual models OOS (rpaper_1, rpaper_2, rpaper_8). |
 
-> **Note:** PyTorch-based models (LSTM, Transformer, TCN) are disabled due to an OpenMP conflict on macOS ARM. Classes remain in `dl_models.py` and can be re-enabled on a CUDA Linux system.
+> **Note:** PyTorch-based models (LSTM, Transformer, TCN) are disabled due to an OpenMP conflict on macOS ARM. They were removed from the registry; re-adding them is a new `@register` model class.
 
 ---
 

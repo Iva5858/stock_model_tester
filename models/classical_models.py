@@ -100,8 +100,7 @@ class ETSModel(BaseModel):
 @register("GARCH")
 class GARCHModel(BaseModel):
     """
-    ARMA-GARCH model (arch library). Predicts the conditional mean return.
-    The variance (volatility) forecast is available via get_params() after fitting.
+    ARMA-GARCH model (arch library). Predicts the conditional mean return only.
     """
 
     name = "GARCH"
@@ -113,14 +112,12 @@ class GARCHModel(BaseModel):
         self.mean = mean
         self.lags = int(lags)
         self._result = None
-        self._n_train = 0
 
     def fit(self, X_train: np.ndarray, y_train: np.ndarray) -> None:
         try:
             from arch import arch_model
         except ImportError:
             raise ImportError("pip install arch")
-        self._n_train = len(y_train)
         # Scale to % returns for numerical stability
         model = arch_model(
             y_train * 100,

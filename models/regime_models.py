@@ -66,7 +66,7 @@ class MarkovSwitchingModel(BaseModel):
     """
     Hamilton's Markov-Switching Autoregression (statsmodels).
     Fits k_regimes AR(order) processes with regime-specific parameters.
-    Out-of-sample prediction uses the final smoothed regime probabilities
+    Out-of-sample prediction uses the last filtered regime probabilities
     to weight each regime's AR forecast — a regime-probability-weighted AR.
     """
 
@@ -78,7 +78,6 @@ class MarkovSwitchingModel(BaseModel):
         self.order = int(order)
         self.switching_ar = bool(switching_ar)
         self._result = None
-        self._n_train = 0
         self._y_train: np.ndarray = np.array([])
 
     def fit(self, X_train: np.ndarray, y_train: np.ndarray) -> None:
@@ -86,7 +85,6 @@ class MarkovSwitchingModel(BaseModel):
             from statsmodels.tsa.regime_switching.markov_autoregression import MarkovAutoregression
         except ImportError:
             raise ImportError("pip install statsmodels")
-        self._n_train = len(y_train)
         model = MarkovAutoregression(
             y_train,
             k_regimes=self.k_regimes,

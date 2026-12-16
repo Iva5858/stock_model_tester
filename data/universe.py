@@ -140,8 +140,8 @@ def sp500_pit(start: str = "2000-01-01", end: str | None = None, refresh: bool =
     the index (demotions, takeovers, failures) are included while they were
     members, and every name drops out on its removal date. What it cannot
     fix: Yahoo keeps no prices for most delisted companies (about 590 of
-    760 removed stints), so those are absent. ``coverage`` in the returned
-    panel's ``name`` diagnostics reports the share of members priced.
+    760 removed stints), so those are absent. The returned panel's
+    ``coverage`` and ``coverage_info`` attributes report the share of members priced.
     """
     iv = pit_membership_intervals()
     snap = pd.read_csv(latest_snapshot(), parse_dates=["date_added"])

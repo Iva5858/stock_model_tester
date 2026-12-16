@@ -30,11 +30,12 @@ from pathlib import Path
 
 import pandas as pd
 
+from ._http import USER_AGENT
+from .universe import latest_snapshot
+
 logger = logging.getLogger(__name__)
 
 CACHE_DIR = Path(__file__).parent / "cache" / "sec" / "filings"
-UNIVERSE_DIR = Path(__file__).parent / "universes"
-USER_AGENT = "stock-research-script admin@example.org"
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/{name}"
 MAX_RPS = 8.0
@@ -78,10 +79,7 @@ def _cached_json(url: str, path: Path, refresh: bool) -> dict:
 
 
 def snapshot_tickers() -> list[str]:
-    snaps = sorted(UNIVERSE_DIR.glob("sp500_snapshot_*.csv"))
-    if not snaps:
-        raise FileNotFoundError(f"No sp500 snapshot in {UNIVERSE_DIR}")
-    return pd.read_csv(snaps[-1])["ticker"].tolist()
+    return pd.read_csv(latest_snapshot())["ticker"].tolist()
 
 
 def ticker_to_cik(refresh: bool = False, cache_dir: Path = CACHE_DIR) -> dict[str, int]:
@@ -179,8 +177,3 @@ def load_earnings_filings(tickers: list[str] | None = None, refresh: bool = Fals
     df.attrs["unmatched"] = unmatched
     return df
 
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    d = load_earnings_filings(refresh=False)
-    print(d.shape, "unmatched:", d.attrs.get("unmatched"))
