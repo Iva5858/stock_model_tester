@@ -1060,6 +1060,26 @@ def alpha_sweep(config, suite_id, no_sensitivity, refresh_data, report, report_t
         click.echo(f"  Report: {path}")
 
 
+@alpha.command("scorecard")
+@click.option("--suites", default=None,
+              help="Comma-separated suite ids. Default: every suite_v*_main from v4 on (v3 used a biased universe).")
+@click.option("--out", default="docs/research/SCORECARD.md", show_default=True, type=click.Path())
+def alpha_scorecard(suites, out):
+    """One nine-check robustness scorecard across suites (descriptive; verdicts unchanged)."""
+    import re
+    from evaluation.alpha_report import build_scorecard
+    from evaluation.alpha_store import FileAlphaResultsStore
+    if suites:
+        ids = [s.strip() for s in suites.split(",")]
+    else:
+        found = [p.name for p in Path("results/alpha").glob("suite_v*_main")]
+        ids = sorted((s for s in found if int(re.findall(r"\d+", s)[0]) >= 4),
+                     key=lambda s: int(re.findall(r"\d+", s)[0]))
+    rf = _load_panels({"spy"}, "2000-01-01", None, False)["spy"].rf_daily
+    path = build_scorecard(FileAlphaResultsStore(), ids, Path(out), rf=rf)
+    click.echo(f"Scorecard written to {path} ({', '.join(ids)})")
+
+
 @alpha.command("report")
 @click.option("--suite-id", default=None, help="Defaults to the latest suite.")
 @click.option("--out", default="docs/research", show_default=True, type=click.Path())
