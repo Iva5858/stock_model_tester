@@ -18,6 +18,7 @@ from data import get_universe
 from experiments.providers import get_signal_provider
 from strategy.library import get_strategy
 from trading.core.config import TradingConfig
+from trading.core.storage import atomic_write_text
 from trading.live.trader import TargetSnapshot
 
 log = logging.getLogger("trading")
@@ -48,8 +49,7 @@ def _stamp_refresh(req: str, today: dt.date) -> None:
     except Exception:
         d = {}
     d[req] = str(today)
-    _STAMPS.parent.mkdir(parents=True, exist_ok=True)
-    _STAMPS.write_text(json.dumps(d, indent=1, sort_keys=True))
+    atomic_write_text(_STAMPS, json.dumps(d, indent=1, sort_keys=True))
 
 
 def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, start: str = "2000-01-01"):
@@ -78,10 +78,7 @@ def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, sta
             fresh = refresh and not _REFRESHED.get(f"{req}:{today}", False) and _due_refresh(req, today)
             pkey = (req, universe, str(today))
             if pkey not in _PROVIDED or req in _NEVER_CACHE:
-                try:
-                    _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1, refresh=fresh)
-                except TypeError:            # provider without a refresh option
-                    _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1)
+                _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1, refresh=fresh)
                 _REFRESHED[f"{req}:{today}"] = True
                 if fresh:
                     _stamp_refresh(req, today)

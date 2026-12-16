@@ -69,6 +69,10 @@ def test_every_account_config_loads():
     for f, cfg in zip(files, cfgs):
         get_strategy(cfg.strategy.name)
         assert cfg.broker.mode == "paper", f.name
+    exempt = {"SPY", "XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY", "XLC", "XLRE"}
+    template = TradingConfig.load(files[0].parent.parent / "production.yaml")
+    for f, cfg in zip(files + [Path("production.yaml")], cfgs + [template]):
+        assert set(cfg.risk.exempt_from_position_cap) == exempt, f.name   # SPY + all 11 sector ETFs
     names = [c.account_name for c in cfgs]
     assert len(set(names)) == len(names)
     sims = [c.broker.sim_state_file for c in cfgs if c.broker.name == "sim"]
@@ -159,6 +163,20 @@ def test_cash_flow_goes_to_reserve(setup):
     assert make().capital(broker.account().equity) == pytest.approx(cap0)
 
 
+
+def test_non_positive_sleeve_alerts_and_skips(setup):
+    """A flow that leaves the sleeve at or below zero must alert and skip the
+    post-close, not crash inside the weight calculation."""
+    w, cfg, broker, make, day, tmp = setup
+    day(1)
+    make().record_flow(50_000)                  # recorded but never deposited: reserve > equity
+    alerts = []
+    w.i = 2
+    broker.clock = dt.datetime.combine(w.days[2].date(), dt.time(16, 30))
+    res = Trader(cfg, broker, w.target, alert_fn=alerts.append).post_close(closes=w.px.loc[w.days[2]])
+    assert res == {"status": "skipped", "reason": "non-positive sleeve"}
+    assert alerts and "sleeve" in alerts[0]
+
 # ── regressions from the second review ────────────────────────────────────────
 def _trader(cfg, broker, target, split_fn=None):
     return Trader(cfg, broker, target, split_fn=split_fn)
@@ -214,5 +232,29 @@ def test_cancel_is_scoped_to_the_account(tmp_path):
     assert b.cancel_all(prefix="mine") == 1 and len(b.open_orders()) == 1
 
 
+def test_trader_never_cancels_an_account_with_a_longer_name(setup):
+    """Account 't' must not cancel orders of account 't2' (shared prefix)."""
+    w, cfg, broker, make, day, tmp = setup
+    broker.st["orders"] = [{"id": "x", "symbol": "B", "side": "buy", "qty": 1, "status": "open",
+                            "tag": "t2-c0304-120000", "tif": "cls"}]
+    broker._save()
+    w.i = 1
+    broker.clock = dt.datetime.combine(w.days[1].date(), dt.time(15, 20))
+    assert make().pre_close()["status"] == "submitted"
+    assert any(o["tag"] == "t2-c0304-120000" for o in broker.open_orders())
+
+
 def test_alpaca_symbol_mapping():
     assert AlpacaBroker._to_alpaca("BRK-B") == "BRK.B" and AlpacaBroker._from_alpaca("BF.B") == "BF-B"
+
+
+def test_state_writes_are_atomic(tmp_path):
+    """The simulator's state goes through the atomic writer: the file is complete
+    and no temp file is left behind."""
+    from trading.core.storage import atomic_write_text
+    atomic_write_text(tmp_path / "a" / "x.json", '{"k": 1}')
+    assert (tmp_path / "a" / "x.json").read_text() == '{"k": 1}'
+    b = SimBroker(tmp_path / "s" / "sim.json", starting_cash=123.0)
+    b._save()
+    assert SimBroker(tmp_path / "s" / "sim.json").account().cash == 123.0
+    assert [p.name for p in (tmp_path / "s").iterdir()] == ["sim.json"]

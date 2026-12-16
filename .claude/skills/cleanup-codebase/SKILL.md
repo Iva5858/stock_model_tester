@@ -62,7 +62,6 @@ Independent chunks in disjoint files may be done by parallel agents. The main se
 - `docs/STRATEGIES.md` lists exactly the active registry (`run.py alpha list`), with archived ones in its archive section.
 - The README CLI, model and metric tables match the code.
 - CLAUDE.md registries and DAG match `tests/test_layers.py`.
-- If the graphify module is installed, run the rebuild command from CLAUDE.md.
 
 ### 5. Report
 A short summary covering:

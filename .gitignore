@@ -9,7 +9,6 @@ venv/
 .pytest_cache/
 .DS_Store
 catboost_info/
-graphify-out/
 .claude/*
 !.claude/skills/
 TESTING_ADVANCED.md

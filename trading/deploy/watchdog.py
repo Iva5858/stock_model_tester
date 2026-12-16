@@ -20,6 +20,8 @@ import datetime as dt
 import json
 from pathlib import Path
 
+from trading.core.storage import atomic_write_text
+
 OPEN, CLOSE = dt.time(9, 30), dt.time(16, 0)
 DEADLINES = {                      # phase -> (state key, deadline as minutes after the open/close)
     "pre_open": ("last_pre_open", OPEN, 5),
@@ -78,8 +80,7 @@ def check(now: dt.datetime, cfgs: list, is_session, briefs_dir: Path = Path("dat
             alerts.append(f"[watchdog] no scheduler run between {max(prev, lo):%H:%M} and {min(now, hi):%H:%M} ET: "
                           "the Mac was asleep or the job stopped. Check that runs were not missed.")
     try:
-        heartbeat.parent.mkdir(parents=True, exist_ok=True)
-        heartbeat.write_text(now.isoformat(timespec="seconds"))
+        atomic_write_text(heartbeat, now.isoformat(timespec="seconds"))
     except Exception:
         pass
 

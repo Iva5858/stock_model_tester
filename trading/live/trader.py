@@ -43,6 +43,7 @@ import pandas as pd
 from trading.core.config import TradingConfig
 from trading.core.orders import OrderCheckError, check_orders, current_weights, plan_orders
 from trading.core.risk import RiskManager
+from trading.core.storage import atomic_write_text
 
 from .broker import BaseBroker
 
@@ -102,9 +103,7 @@ class Trader:
 
     def _save(self) -> None:
         self.state["risk"] = self.risk.to_dict()["state"]
-        tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.state, indent=1, default=str))
-        tmp.replace(self.state_path)            # atomic: never a half-written state file
+        atomic_write_text(self.state_path, json.dumps(self.state, indent=1, default=str))
 
     def kill_switch_on(self) -> bool:
         return Path(self.cfg.checks.kill_switch_file).exists()
@@ -145,6 +144,7 @@ class Trader:
         ses = self.broker.session()
         today = ses.now_et.date()
         acct_name = self.cfg.account_name
+        scope = f"{acct_name}-"          # every order tag is '<account>-...': 'foo' never matches 'foo2-'
         phase = f"pre-{kind}"
         key = f"last_pre_{kind}"
         tif = "opg" if kind == "open" else "cls"
@@ -181,7 +181,7 @@ class Trader:
             return stop("account blocked by broker", "alert")
 
         # the simulator fills this morning's market-on-open orders before the close phase
-        if kind == "close" and hasattr(self.broker, "settle_open") and self.broker.has_open("opg", acct_name):
+        if kind == "close" and hasattr(self.broker, "settle_open") and self.broker.has_open("opg", scope):
             opens = self.opens_fn() if self.opens_fn else None
             if opens is not None and len(opens):
                 rejected = self.broker.settle_open(opens)
@@ -306,9 +306,9 @@ class Trader:
             cutoff = self.cfg.checks.pre_open_cutoff_min if kind == "open" else self.cfg.checks.pre_close_cutoff_min
             if ref is None or (ref - ses2.now_et).total_seconds() / 60 < cutoff:
                 return stop(f"too late for {auction} after computing the signal", "alert")
-        cancelled = self.broker.cancel_all(prefix=acct_name)   # only this account's orders and stops
+        cancelled = self.broker.cancel_all(prefix=scope)       # only this account's orders and stops
         for _ in range(30):                                      # cancellation is asynchronous
-            if not self.broker.open_orders(prefix=acct_name):
+            if not self.broker.open_orders(prefix=scope):
                 break
             time.sleep(1)
         else:
@@ -369,13 +369,13 @@ class Trader:
                 self.risk.register_external_exit(today, sym, "position closed outside the strategy "
                                                              "(broker-side stop?)")
                 self.alert(f"[{self.cfg.account_name}] {sym} closed outside the strategy; cooldown applied")
+        if cap <= 0:                       # before any weights: they are undefined without capital
+            self.alert(f"[{self.cfg.account_name}] strategy sleeve is {cap:,.2f}; check reserve/flows")
+            return {"status": "skipped", "reason": "non-positive sleeve"}
         before = current_weights(self.state.get("positions_before") or {}, closes, cap)
         after = current_weights(positions, closes, cap)
         if traded_today:
             self.risk.on_fill(closes, before, after)
-        if cap <= 0:
-            self.alert(f"[{self.cfg.account_name}] strategy sleeve is {cap:,.2f}; check reserve/flows")
-            return {"status": "skipped", "reason": "non-positive sleeve"}
         act = self.risk.on_close(today, closes, after, cap)
         self.state["pending"] = {"exit": sorted(set(self.state["pending"]["exit"]) | set(act["exit"])),
                                  "liquidate": self.state["pending"]["liquidate"] or act["liquidate"],

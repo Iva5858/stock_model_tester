@@ -268,7 +268,7 @@ All classifiers use `task = "classification"` and automatically select classific
 | Name | Description |
 |------|-------------|
 | `HMM` | Gaussian Hidden Markov Model (3 regimes by default) |
-| `MarkovSwitching` | Hamilton's Markov-Switching AR(1) |
+| `MarkovSwitching` | Hamilton's Markov-Switching AR(1). Fixed 2026-12-16: it read the wrong fitted parameters, so MarkovSwitching results saved before that date are invalid; rerun them |
 
 ### Ensemble (1)
 | Name | Description |
@@ -535,13 +535,13 @@ trading/
   - Stale-data and time-window gates stop late or outdated runs.
   - Fat-finger and turnover guards stop oversized orders.
   - Every phase runs at most once per day.
-- **Records.** Trader state is written atomically, and every decision goes to a JSONL journal. Deposits and withdrawals go to a reserve so they are never read as gains or losses.
+- **Records.** All state files (trader, simulator, notifier, equity history) are written atomically, and every decision goes to a JSONL journal. Deposits and withdrawals go to a reserve so they are never read as gains or losses.
 
 **Research agent and trading at the open** (`trading/deploy/research_agent.py`, strategies `news_regime` and `news_movers`):
 - **The agent.** Twice per trading day it runs Claude Opus 5.5 through headless Claude Code (`claude -p`, the logged-in subscription, web search and fetch only), with a 05:45 ET morning brief and a 13:45 ET midday brief.
 - **The brief.** It is structured JSON: risk tone, sectors, single stocks, events, and a multi-horizon watchlist carried forward between runs. It also includes a full Markdown report. Everything is saved in `data/research/` and summarised on Discord.
 - **The rule.** A fixed rule turns each brief into positions. The account trades at the open (market-on-open orders, enabled with `schedule.phases: [pre_open, pre_close, post_close]`) and at the close. Rules are in [PREREGISTRATION_news.md](docs/research/PREREGISTRATION_news.md).
-- **Retirement.** Any account can retire itself permanently: `retire: {max_loss: 0.05, max_drawdown: 0.10}` liquidates and stops it. `python -m trading.deploy.main retire off --config ...` re-enables it.
+- **Retirement.** Any account can retire itself permanently: `retire: {max_loss: 0.05, max_drawdown: 0.10}` liquidates and stops it. `python -m trading.deploy.main retire off --config trading/deploy/accounts/<account>.yaml` re-enables it.
 - **Commands.**
   - `python -m trading.deploy.research_agent run --kind morning --force` runs a brief now.
   - `python -m trading.deploy.research_agent show` prints the latest brief and the watchlist.
@@ -559,10 +559,11 @@ python -m trading.deploy.main run --phase pre-close --dry-run --force-time   # s
 python -m trading.deploy.main backtest-risk          # overlay vs none, development period
 python -m trading.deploy.main notify-test            # check the Slack / Discord webhook
 trading/deploy/install_launchd.sh install            # run every 5 min on this Mac (job decides what is due)
-python -m trading.deploy.main status --config trading/deploy/accounts/<account>.yaml   # also: kill on|off, flow --amount -500, retire status|off
+python -m trading.deploy.main status                 # every account; also: kill on|off, retire status
+python -m trading.deploy.main flow --amount -500 --config trading/deploy/accounts/<account>.yaml
 ```
 
-`production.yaml` is only a template: the scheduled accounts are the files in `trading/deploy/accounts/`. Commands that take `--config` default to the template, so pass the account file explicitly.
+`production.yaml` is only a template: the scheduled accounts are the files in `trading/deploy/accounts/`. Without `--config`, commands act on every account file; the two that change one account's state (`flow`, `retire off`) require exactly one `--config`.
 
 Branches, local CI, the deploy checkout and the VM plan: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 

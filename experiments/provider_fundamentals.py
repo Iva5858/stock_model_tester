@@ -158,7 +158,7 @@ def _coverage(frames: dict[str, pd.DataFrame], valid: pd.DataFrame) -> tuple[pd.
 
 @register_signal_provider("fundamentals")
 def fundamentals(panel, execution_lag: int = 1, refresh: bool = False,
-                 ) -> tuple[dict[str, pd.DataFrame], dict]:
+                 **kw) -> tuple[dict[str, pd.DataFrame], dict]:
     """Eight point-in-time fundamental frames (date x ticker) for the panel."""
     c = panel.close
     tickers = [t for t in c.columns if t != "SPY"]
@@ -173,10 +173,12 @@ def fundamentals(panel, execution_lag: int = 1, refresh: bool = False,
 
 
 @register_signal_provider("ml_scores_fund")
-def ml_scores_fund(panel, execution_lag: int = 1) -> tuple[pd.DataFrame, dict]:
+def ml_scores_fund(panel, execution_lag: int = 1, refresh: bool = False,
+                   **kw) -> tuple[pd.DataFrame, dict]:
     """The v3 ``ml_scores`` model (same model, features, refit schedule) plus
-    the eight fundamental frames as extra features."""
-    frames, fdiag = fundamentals(panel, execution_lag=execution_lag)
+    the eight fundamental frames as extra features. ``refresh`` re-downloads
+    the SEC filings behind them."""
+    frames, fdiag = fundamentals(panel, execution_lag=execution_lag, refresh=refresh)
     scores, diag = ml_scores(panel, execution_lag=execution_lag, extra_features=frames)
     diag = dict(diag)
     diag["fundamentals_coverage_by_year"] = fdiag["coverage_by_year"]

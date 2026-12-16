@@ -12,6 +12,7 @@ from pathlib import Path
 import pandas as pd
 
 from trading.core.orders import OrderIntent
+from trading.core.storage import atomic_write_text
 
 from .broker import AccountInfo, BaseBroker, SessionInfo, register_broker
 from .calendar import is_session, now_et, previous_session
@@ -31,8 +32,7 @@ class SimBroker(BaseBroker):
 
     # ── persistence ────────────────────────────────────────────────────────
     def _save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self.st, indent=1, sort_keys=True))
+        atomic_write_text(self.path, json.dumps(self.st, indent=1, sort_keys=True))
 
     # ── BaseBroker ─────────────────────────────────────────────────────────
     def account(self) -> AccountInfo:

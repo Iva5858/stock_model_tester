@@ -61,13 +61,30 @@ class HMMModel(BaseModel):
         return dict(n_components=self.n_components, covariance_type=self.covariance_type)
 
 
+def regime_coefficients(res, k: int, order: int) -> tuple[np.ndarray, np.ndarray]:
+    """Per-regime means (k,) and AR coefficients (k, order) of a fitted
+    statsmodels MarkovAutoregression, looked up by parameter name. Names are
+    ``const[i]`` and ``ar.L{j}[i]`` (switching) or ``ar.L{j}`` (shared); the
+    positional layout differs by version and option, so never index by position."""
+    names = list(res.model.param_names)
+    params = np.asarray(res.params, dtype=float)
+    get = lambda name: params[names.index(name)]  # noqa: E731
+    intercepts = np.array([get(f"const[{i}]") if f"const[{i}]" in names else get("const") for i in range(k)])
+    ar = np.zeros((k, order))
+    for j in range(1, order + 1):
+        for i in range(k):
+            name = f"ar.L{j}[{i}]" if f"ar.L{j}[{i}]" in names else f"ar.L{j}"
+            ar[i, j - 1] = get(name)
+    return intercepts, ar
+
+
 @register("MarkovSwitching")
 class MarkovSwitchingModel(BaseModel):
     """
     Hamilton's Markov-Switching Autoregression (statsmodels).
     Fits k_regimes AR(order) processes with regime-specific parameters.
-    Out-of-sample prediction uses the last filtered regime probabilities
-    to weight each regime's AR forecast — a regime-probability-weighted AR.
+    Out-of-sample prediction propagates the last filtered regime probabilities
+    with the estimated transition matrix and weights each regime's AR forecast.
     """
 
     name = "MarkovSwitching"
@@ -95,44 +112,31 @@ class MarkovSwitchingModel(BaseModel):
         self._y_train = y_train
 
     def predict(self, X_test: np.ndarray) -> np.ndarray:
+        """Multi-step forecast of the mean-deviation model
+        y_t = mu[S_t] + sum_j ar_j[S_t] * (y_{t-j} - mu[S_{t-j}]) + e_t,
+        with regime probabilities propagated by the estimated transition
+        matrix from the last filtered probabilities, and each lagged regime
+        mean replaced by its expectation under that lag's probabilities."""
         n = len(X_test)
         res = self._result
-        k = self.k_regimes
-
-        # filtered_marginal_probabilities is a numpy array (nobs, k) in statsmodels >=0.14
-        fmp = np.asarray(res.filtered_marginal_probabilities)
-        last_probs = fmp[-1].astype(float)  # (k,)
-
-        # Estimate transition matrix from the smoothed state sequence —
-        # avoids internal statsmodels API differences across versions.
-        smp = np.asarray(res.smoothed_marginal_probabilities)  # (nobs, k)
-        state_seq = smp.argmax(axis=1)
-        A = np.zeros((k, k))
-        for t in range(len(state_seq) - 1):
-            A[state_seq[t], state_seq[t + 1]] += 1
-        row_sums = A.sum(axis=1, keepdims=True)
-        A = np.where(row_sums > 0, A / row_sums, 1.0 / k)  # (k, k)
-
-        # params layout for switching_ar=True, k_regimes=2, order=1:
-        # [p01, p10, const_0, const_1, ar_0, ar_1, sigma2]
-        # Transition probs occupy the first k*(k-1) entries; skip them.
-        params = res.params
-        n_trans = k * (k - 1)
-        regime_params = params[n_trans:]
-        intercepts = np.array([regime_params[i] for i in range(k)])
-        ar_coefs = (np.array([regime_params[k + i] for i in range(k)])
-                    if len(regime_params) > k else np.zeros(k))
+        k, order = self.k_regimes, self.order
+        mu, ar = regime_coefficients(res, k, order)
+        # statsmodels: P[i, j] = Pr(S_t = i | S_{t-1} = j); rows of A sum to 1
+        P = np.asarray(res.model.regime_transition_matrix(res.params), dtype=float)[..., -1]
+        A = P.T
+        fmp = np.asarray(res.filtered_marginal_probabilities, dtype=float)   # (nobs, k)
+        probs = fmp[-1]
+        # lag j = 1..order: observed y and the expected regime mean at that time
+        ys = [float(v) for v in self._y_train[-order:]][::-1]
+        mus = [float(fmp[-j] @ mu) for j in range(1, order + 1)]
 
         preds = np.empty(n, dtype=np.float32)
-        probs = last_probs.copy()
-        last_y = float(self._y_train[-1])
-
-        for i in range(n):
-            regime_forecasts = intercepts + ar_coefs * last_y
-            preds[i] = float(np.dot(probs, regime_forecasts))
-            last_y = preds[i]
+        for t in range(n):
             probs = probs @ A
-
+            dev = np.asarray(ys) - np.asarray(mus)                   # (order,)
+            preds[t] = float(probs @ (mu + ar @ dev))
+            ys = [float(preds[t])] + ys[:-1]
+            mus = [float(probs @ mu)] + mus[:-1]
         return preds
 
     def get_params(self) -> dict:
