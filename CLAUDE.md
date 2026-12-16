@@ -78,6 +78,10 @@ Features are a list of registered `FeatureTransform` objects applied in sequence
 
 After every session that adds features, changes the model list, adds CLI commands, or changes the config schema, update `README.md` to reflect the current state. The README is the single source of truth for users. Keep the Available Models table, CLI Reference, Metrics table, and Config Schema sections current.
 
+## Strategy documentation
+
+`docs/STRATEGIES.md` describes every **active** strategy: what it is, how it trades, why it should work (with the paper), and its current status (results, deployment). Update it in the same commit as any strategy change: a strategy is added, archived, re-tested, or deployed or undeployed. Archived strategies get one line in its archive section.
+
 ## Articles/techniques to expore
 
 - https://arxiv.org/abs/2412.20138    
