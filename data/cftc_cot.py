@@ -91,7 +91,7 @@ def release_dates(report_dates: pd.DatetimeIndex) -> pd.DatetimeIndex:
     bday = CustomBusinessDay(holidays=hol)
     # 2018-19: the backlog from the 2018-12-24 report was published in order,
     # the first on 2019-02-01, then one report each Tuesday and Friday until current.
-    slots = iter(d for d in pd.date_range("2019-02-01", "2019-04-30") if d.dayofweek in (1, 4))
+    slots = iter(d for d in pd.date_range("2019-02-01", "2019-04-30") if d.day_of_week in (1, 4))
     backlog = {}
     for d in sorted(report_dates[(report_dates >= "2018-12-24") & (report_dates <= "2019-04-30")]):
         rel = next(slots)
@@ -106,7 +106,7 @@ def release_dates(report_dates: pd.DatetimeIndex) -> pd.DatetimeIndex:
         if d in _SHUTDOWN_RELEASES:
             out.append(_SHUTDOWN_RELEASES[d])
             continue
-        friday = d + pd.Timedelta(days=(4 - d.dayofweek) % 7 or 7)
+        friday = d + pd.Timedelta(days=(4 - d.day_of_week) % 7 or 7)
         n_hol = int(((hol > d) & (hol <= friday)).sum())
         rel = friday + n_hol * bday if n_hol else friday
         out.append(pd.Timestamp(rel))
