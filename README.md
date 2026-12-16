@@ -28,6 +28,18 @@ Lessons from the full suite ([FINDINGS.md](docs/research/FINDINGS.md)):
 - **Costs kill fast strategies:** PCA stat-arb has a 0.89 *gross* Sharpe but breaks even at 4 bps one-way; the overnight anomaly breaks even at 1 bp.
 - **Multiple testing:** with 156 variants tried, the best Sharpe expected from luck alone is about 1.1, and nothing clears it (Deflated Sharpe Ratio, Bailey & López de Prado 2014).
 
+### Suites v4 and v5: pre-registered, point-in-time universe
+
+Twenty more ideas had their rules, parameters and pass criteria written down before any code ran ([v4](docs/research/PREREGISTRATION_v4.md), [v5](docs/research/PREREGISTRATION_v5.md)). Each was evaluated once on the 2018+ holdout ([v4 results](docs/research/RESULTS_v4.md), [v5 results](docs/research/RESULTS_v5.md)). **None passed genuinely.**
+
+- **Best development strategy decayed out of sample:** `quality_value` had a development Sharpe of 1.19 and a holdout Sharpe of 0.39.
+- **Near misses** (both go to paper trading, not tuning):
+  - `dividend_increase`: Sharpe 0.61 vs SPY's 0.59, but alpha t = 1.5.
+  - `corr_timing`: ties SPY's Sharpe with a smaller drawdown.
+- **176 trials in total.** The luck bar for the best development Sharpe is 1.09.
+
+See [FINDINGS §6–7](docs/research/FINDINGS.md).
+
 ### Single-stock forecasting (v1/v2)
 
 Best challenger model per ticker under **expanding-window walk-forward OOS evaluation**, backtested with a sign-based long/short strategy and 10bps transaction costs, horizon = 1 day, 2006/2012–2023:
