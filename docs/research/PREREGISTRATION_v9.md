@@ -174,6 +174,13 @@ The same point-in-time rule as the v4 `fundamentals` provider: values from a 10-
 - **195 (rebalance):** monthly, on the first session of each month, using the repo's `rebalance_mask` and `quantile_weights`. Quintiles need at least 25 valid names; the book is 0.5 long and 0.5 short.
 - **195 (data observation, no change):** the size is the whole submission including exhibits. First-time XBRL filers in 2009–2011 therefore show large size changes.
 
+- **196 (ambiguity resolutions, before any backtest):**
+  - "Available days" are FINRA file days (days with a published file, i.e. trading days in the data). The 5-day and 63-day windows count file days; within each, the mean is over the stock's valid days (total volume ≥ 10,000 shares, summed over FNSQ + FNYX). The 63-day mean needs ≥ 40 valid days; the 5-day mean needs ≥ 1.
+  - The value at session *t* is the score of the last file day strictly before *t* (the d+1 rule). It is dropped when that file day is more than 10 calendar days old (a data gap or the end of the cache).
+  - Symbols: FINRA's `BRK.B` / `BF/B` / `BRK B` map to the panel's `BRK-B` (`.`, `/` and spaces become `-`). Only tickers ever in `sp500_pit` are cached.
+  - Book: eligible members (`eligible`, SPY excluded) with a score; rebalance on the first session of each ISO week (`rebalance_mask("W")`); `quantile_weights(-score, long_short=True)` gives the 50/50 equal-weight bottom/top decile. It is empty when fewer than 50 names are valid, as for every decile book.
+  - Data coverage, known before any backtest: the full download covers 2009-08-05 to 2026-12-15 (4,368 file days, both venues every day). The signal covers about 95–96% of priced `sp500_pit` members in 2010–2013 and above 99% from 2018. The gaps are mainly renamed tickers before their rename (FINRA used the old symbol, e.g. DPS→KDP, PCLN→BKNG, COH→TPR, HCN→WELL, CBG→CBRE; no rename map is applied) and thinly traded shares whose FINRA volume is often below 10,000 (NVR, GHC).
+
 Implementation choices, all made from the rule text and data quality before any return was computed:
 
 - **197–199, tag mapping.** Revenues, net income, CFO, Assets, GrossProfit and CostOfRevenue are the v4 `fundamentals` fields:
