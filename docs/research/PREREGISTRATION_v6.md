@@ -38,4 +38,9 @@ A holdout pass with a development Deflated Sharpe below 0.5 is "promising, not e
 
 ## Deviations
 
-(none yet)
+Logged before any v6 holdout result was produced.
+
+1. **`credit_timing`, data series (forced by data availability):** FRED serves the ICE BofA high-yield OAS (`BAMLH0A0HYM2`) only from 2023-12-18; ICE licensing limits it to about 3 years, and ALFRED vintages give the same window. The rule therefore uses **Moody's Baa corporate yield minus the 10-year Treasury (FRED `BAA10Y`, daily since 1986)** with the same 126-session moving-average rule. This is an investment-grade spread, not high yield; the mechanism (widening credit spreads → lower expected equity returns, Gilchrist & Zakrajšek 2012) is the same. The implementing agent ran the code on development data with `BAA10Y` as a functional check (dev Sharpe 0.41 vs SPY 0.30). No 2018+ number was computed. The provider is now named `credit_spread`.
+2. **Macro lag:** a value observed on date d is first used at the first session strictly after d. If several observations fall before one session, the latest wins. Forward fill is limited to 5 sessions; with a staler series no target is emitted, so the book holds.
+3. **`credit_timing`, moving average and ties:** the 126-session average is over panel sessions of the lagged series and includes today. A spread **at or below** the average is risk-on.
+4. **`vrp_timing`, inputs and median:** uses that day's VIX close (the `vix_term` provider, which forward-fills up to 3 sessions) and SPY close-to-close log returns over a full 21-session window. The median is expanding, needs 756 valid values, and includes the current day. Risk-on means VRP is strictly above it. Rebalances happen on the first session of each month after the panel's first month.
