@@ -13,6 +13,13 @@ Two signal providers (pre-registered as rows 3a / 3b of
 * ``ml_scores_fund`` -> the unchanged walk-forward ``ml_scores`` model with
   those eight frames added as extra features (Gu, Kelly & Xiu 2020).
 
+A third provider, ``accounting`` (pre-registration v9, section C, trials
+197–199), builds ``cbop`` (cash-based operating profitability, Ball et al.
+2016), ``fscore`` (Piotroski 2000 F-score), ``rd_to_mcap`` (R&D / market
+cap, Chan, Lakonishok & Sougiannis 2001) and passes ``book_to_market``
+through. It reads its own cache (``load_accounting``), so the frames above
+are untouched.
+
 Point-in-time rule: a filing's values are usable from the first trading
 session strictly *after* its EDGAR ``filed`` date, forward-filled until the
 next annual report, and dropped once they are more than 18 months old.
@@ -26,8 +33,8 @@ import logging
 import numpy as np
 import pandas as pd
 
-from data.sec_fundamentals import (load_fundamentals, load_price_actions, point_in_time_records,
-                                   split_factor_after)
+from data.sec_fundamentals import (ACCOUNTING_VALUE_FIELDS, PREV_FIELDS, load_accounting, load_fundamentals,
+                                   load_price_actions, point_in_time_records, split_factor_after)
 from experiments.cross_sectional import eligible_universe, ml_scores
 from experiments.providers import register_signal_provider
 
@@ -88,18 +95,25 @@ def _available_from(dates: pd.DatetimeIndex, filed: pd.Series) -> np.ndarray:
     return np.searchsorted(dates.values, pd.to_datetime(filed).values, side="right")
 
 
-def daily_features(dates: pd.DatetimeIndex, feats: pd.DataFrame, adj_close: pd.Series,
-                   close_unadj: pd.Series, max_stale_months: int = MAX_STALE_MONTHS) -> dict[str, pd.Series]:
-    """Expand one ticker's per-filing features to a daily point-in-time series."""
+def _daily_state(dates: pd.DatetimeIndex, feats: pd.DataFrame, adj_close: pd.Series,
+                 close_unadj: pd.Series | None, cols, max_stale_months: int,
+                 carry_missing: bool = True) -> pd.DataFrame | None:
+    """One ticker's per-filing ``cols`` as a daily point-in-time frame plus the
+    split-robust market cap ``mcap``; None when no filing is usable in ``dates``.
+
+    ``feats`` needs ``filed`` and ``shares_now_basis`` besides ``cols``.
+    ``carry_missing`` (the v4 behaviour) lets a value a newer filing does not
+    report carry over from an older one; with False every value comes from the
+    latest filing only, so nothing outlives the 18-month limit of its own filing.
+    """
     n = len(dates)
-    empty = {f: pd.Series(np.nan, index=dates) for f in FEATURES}
     if feats.empty:
-        return empty
+        return None
     pos = _available_from(dates, feats["filed"])
     f = feats.assign(_pos=pos)
     f = f[f["_pos"] < n].groupby("_pos").last()  # same first session: latest filing wins
     if f.empty:
-        return empty
+        return None
     idx = dates[f.index.to_numpy()]
 
     adj = adj_close.reindex(dates).ffill()
@@ -109,20 +123,32 @@ def daily_features(dates: pd.DatetimeIndex, feats: pd.DataFrame, adj_close: pd.S
     mcap_ref = k * adj.iloc[f.index].to_numpy()
     k = np.where(np.isfinite(k) & (mcap_ref >= MIN_MCAP) & (mcap_ref <= MAX_MCAP), k, np.nan)
 
-    ev = pd.DataFrame({c: f[c].to_numpy() for c in
-                       ("gross_profitability", "roa", "accruals", "asset_growth", "share_issuance",
-                        "sales_growth", "equity", "net_income")}, index=idx)
+    ev = pd.DataFrame({c: f[c].to_numpy() for c in cols}, index=idx)
     ev["k"] = k
     ev["filed"] = pd.to_datetime(f["filed"]).to_numpy()
-    daily = ev.reindex(dates).ffill()
+    if carry_missing:
+        daily = ev.reindex(dates).ffill()
+    else:
+        last = np.searchsorted(idx.values, dates.values, side="right") - 1
+        daily = ev.iloc[np.maximum(last, 0)].set_axis(dates)
+        daily[last < 0] = np.nan
     fresh = dates.values <= (daily["filed"] + pd.DateOffset(months=max_stale_months)).values
     daily = daily.where(pd.Series(fresh, index=dates), axis=0)
+    daily["mcap"] = daily["k"] * adj
+    return daily
 
-    mcap = daily["k"] * adj
-    out = {c: daily[c] for c in ("gross_profitability", "roa", "accruals", "asset_growth",
-                                 "share_issuance", "sales_growth")}
-    out["book_to_market"] = pd.Series(_ratio(daily["equity"], mcap), index=dates)
-    out["earnings_yield"] = pd.Series(_ratio(daily["net_income"], mcap), index=dates)
+
+def daily_features(dates: pd.DatetimeIndex, feats: pd.DataFrame, adj_close: pd.Series,
+                   close_unadj: pd.Series, max_stale_months: int = MAX_STALE_MONTHS) -> dict[str, pd.Series]:
+    """Expand one ticker's per-filing features to a daily point-in-time series."""
+    filing_cols = ("gross_profitability", "roa", "accruals", "asset_growth", "share_issuance", "sales_growth")
+    daily = _daily_state(dates, feats, adj_close, close_unadj, (*filing_cols, "equity", "net_income"),
+                         max_stale_months)
+    if daily is None:
+        return {f: pd.Series(np.nan, index=dates) for f in FEATURES}
+    out = {c: daily[c] for c in filing_cols}
+    out["book_to_market"] = pd.Series(_ratio(daily["equity"], daily["mcap"]), index=dates)
+    out["earnings_yield"] = pd.Series(_ratio(daily["net_income"], daily["mcap"]), index=dates)
     return {name: out[name].astype(float) for name in FEATURES}
 
 
@@ -184,3 +210,136 @@ def ml_scores_fund(panel, execution_lag: int = 1, refresh: bool = False,
     diag["fundamentals_coverage_by_year"] = fdiag["coverage_by_year"]
     diag["fundamentals_missing_since_2010_06"] = fdiag["missing_since_2010_06"]
     return scores, diag
+
+
+# ── v9 section C: deeper accounting (trials 197-199) ──────────────────────────
+
+ACCOUNTING_SIGNALS = ("cbop", "fscore", "rd_to_mcap")
+ACCOUNTING_PREV_FIELDS = (*PREV_FIELDS, "net_income", "gross_profit", "receivables", "inventory", "payables",
+                          "assets_current", "liabilities_current", "lt_debt")
+# The eight F-score points that come from the 10-K itself; the ninth (share
+# issuance <= 0) is read from the v4 ``share_issuance`` frame.
+FSCORE_FILING_POINTS = ("f_roa", "f_cfo", "f_droa", "f_accrual", "f_dlever", "f_dliquid", "f_dmargin",
+                        "f_dturn")
+
+
+def accounting_pit(records: pd.DataFrame) -> pd.DataFrame:
+    """``point_in_time_records`` over the accounting columns, with the previous
+    fiscal year's 10-K state of every field a year-over-year change needs."""
+    rec = records.drop(columns=[c for c in ("ticker", "cik") if c in records])
+    return point_in_time_records(rec, fields=ACCOUNTING_VALUE_FIELDS, prev_fields=ACCOUNTING_PREV_FIELDS)
+
+
+def _col(pit: pd.DataFrame, name: str) -> np.ndarray:
+    return pit[name].to_numpy(dtype=float) if name in pit else np.full(len(pit), np.nan)
+
+
+def accounting_features(pit: pd.DataFrame) -> pd.DataFrame:
+    """Per-filing CbOP, F-score points and R&D from ``accounting_pit`` output.
+
+    "Δ" is the change from the previous fiscal year's 10-K (its ``prev_*``
+    state). CbOP = (operating income + R&D − ΔAR − Δinventory + ΔAP) / assets,
+    with a missing R&D or Δ term counted as 0 and operating income and assets
+    required. An F-score point whose inputs are missing scores 0.
+    """
+    cols = ["filed", "shares_now_basis", "cbop", "rd", *FSCORE_FILING_POINTS, "fscore_filing"]
+    if pit.empty:
+        return pd.DataFrame(columns=cols)
+    g = lambda name: _col(pit, name)  # noqa: E731
+
+    def delta(name):
+        return g(name) - g(f"prev_{name}")  # NaN unless both years are reported
+
+    def zero(x):
+        return np.where(np.isfinite(x), x, 0.0)
+
+    num = g("operating_income") + zero(g("rd")) - zero(delta("receivables")) - zero(delta("inventory")) \
+        + zero(delta("payables"))
+    assets, prev_assets = g("assets"), g("prev_assets")
+    roa, prev_roa = _ratio(g("net_income"), assets), _ratio(g("prev_net_income"), prev_assets)
+    lever = _ratio(zero(g("lt_debt")), assets)
+    prev_lever = _ratio(zero(g("prev_lt_debt")), prev_assets)
+    liquid = _ratio(g("assets_current"), g("liabilities_current"))
+    prev_liquid = _ratio(g("prev_assets_current"), g("prev_liabilities_current"))
+    # gross_profit is GrossProfit, else revenue − cost of revenue (data/sec_fundamentals.py).
+    margin = _ratio(g("gross_profit"), g("revenue"))
+    prev_margin = _ratio(g("prev_gross_profit"), g("prev_revenue"))
+    turn, prev_turn = _ratio(g("revenue"), assets), _ratio(g("prev_revenue"), prev_assets)
+    with np.errstate(invalid="ignore"):
+        points = {
+            "f_roa": roa > 0,
+            "f_cfo": g("cfo") > 0,
+            "f_droa": (roa - prev_roa) > 0,
+            "f_accrual": g("cfo") > g("net_income"),
+            "f_dlever": (lever - prev_lever) < 0,
+            "f_dliquid": (liquid - prev_liquid) > 0,
+            "f_dmargin": (margin - prev_margin) > 0,
+            "f_dturn": (turn - prev_turn) > 0,
+        }
+    out = pd.DataFrame({
+        "filed": pd.to_datetime(pit["filed"]).to_numpy(),
+        # For the market cap only; build_accounting_frames puts it on today's split basis.
+        "shares_now_basis": g("shares_now_basis") if "shares_now_basis" in pit else g("shares"),
+        "cbop": _ratio(num, assets),
+        "rd": g("rd"),
+        **{k: v.astype(float) for k, v in points.items()},
+    })
+    out["fscore_filing"] = out[list(FSCORE_FILING_POINTS)].sum(axis=1)
+    return out[cols]
+
+
+def build_accounting_frames(dates: pd.DatetimeIndex, columns, records: pd.DataFrame,
+                            adj_close: pd.DataFrame, close_unadj: pd.DataFrame, splits: pd.DataFrame,
+                            share_issuance: pd.DataFrame, max_stale_months: int = MAX_STALE_MONTHS,
+                            ) -> dict[str, pd.DataFrame]:
+    """Daily ``cbop``, ``fscore`` and ``rd_to_mcap`` frames (date x ticker).
+
+    ``fscore`` = the eight 10-K points + 1 if the v4 ``share_issuance`` value
+    is <= 0 (0 if missing); NaN where no fresh 10-K exists. ``rd_to_mcap`` is
+    NaN unless R&D > 0.
+    """
+    frames = {f: pd.DataFrame(np.nan, index=dates, columns=list(columns)) for f in ACCOUNTING_SIGNALS}
+    if records.empty:
+        return frames
+    issuance = share_issuance.reindex(index=dates, columns=list(columns))
+    for t, rec in records.groupby("ticker"):
+        if t not in frames["cbop"].columns:
+            continue
+        pit = accounting_pit(rec)
+        if not pit.empty:
+            sp = splits[t] if t in splits.columns else pd.Series(dtype=float)
+            s_cur = split_factor_after(sp, pd.to_datetime(pit["shares_date"]).fillna(pd.Timestamp("1900-01-01")))
+            pit = pit.assign(shares_now_basis=pit["shares"].to_numpy(dtype=float) * s_cur.to_numpy())
+        feats = accounting_features(pit)
+        cu = close_unadj[t] if t in close_unadj.columns else None
+        daily = _daily_state(dates, feats, adj_close[t], cu, ("cbop", "rd", "fscore_filing"), max_stale_months,
+                             carry_missing=False)
+        if daily is None:
+            continue
+        frames["cbop"][t] = daily["cbop"].to_numpy(dtype=float)
+        issue_point = (issuance[t] <= 0).to_numpy(dtype=float)
+        frames["fscore"][t] = (daily["fscore_filing"] + issue_point).to_numpy(dtype=float)
+        rd = daily["rd"].where(daily["rd"] > 0)
+        frames["rd_to_mcap"][t] = _ratio(rd, daily["mcap"])
+    return frames
+
+
+@register_signal_provider("accounting")
+def accounting(panel, execution_lag: int = 1, refresh: bool = False,
+               **kw) -> tuple[dict[str, pd.DataFrame], dict]:
+    """v9 section C frames (``cbop``, ``fscore``, ``rd_to_mcap``) plus the v4
+    ``book_to_market`` frame, all date x ticker and point in time."""
+    fund, _ = fundamentals(panel, execution_lag=execution_lag, refresh=refresh)
+    c = panel.close
+    tickers = [t for t in c.columns if t != "SPY"]
+    records = load_accounting(tickers, refresh=refresh)
+    close_unadj, splits = load_price_actions(tickers, refresh=refresh)
+    frames = build_accounting_frames(c.index, c.columns, records, c, close_unadj, splits,
+                                     fund["share_issuance"])
+    frames["book_to_market"] = fund["book_to_market"]
+    valid = eligible_universe(panel)
+    n_valid = valid.groupby(valid.index.year).sum().sum(axis=1).replace(0, np.nan)
+    diag = {f"{k}_coverage_by_year": (frames[k].notna() & valid).groupby(valid.index.year).sum().sum(axis=1)
+            / n_valid for k in ACCOUNTING_SIGNALS}
+    diag["tickers_with_filings"] = float(records["ticker"].nunique()) if not records.empty else 0.0
+    return frames, diag
