@@ -158,4 +158,14 @@ The same point-in-time rule as the v4 `fundamentals` provider: values from a 10-
 
 ## Deviations
 
-(none yet)
+- **205 (ambiguity resolved, before any backtest):** "needs 1260 sessions of history" is the repo's standard history test, `eligible(min_history=1260)`: a member with closes on at least 95% of the last 1260 sessions, plus closes at *t*−1260 and *t*−252. The decile book is `quantile_weights`, so a month with fewer than 50 eligible names holds nothing. On `sp500_pit` the first holding month is 2005-02.
+- **206 (ambiguities resolved, before any backtest):**
+  - **Volatility:** daily *log*-return volatility, at least 240 of the 252 sessions (the rule gave no minimum). The market is SPY.
+  - **Ranking:** average ranks; the median rank equals the mean rank.
+  - **Book:** a month needs at least 20 ranked names. Beta uses closes through *t*, and leverage is not capped.
+  - **Gross bound:** the generic test asserts gross ≤ 200% for every strategy. `bab` declares `max_gross = 4.0` and the test reads that attribute, with a default of 2.0. Its gross is 1/β_L + 1/β_H and needs β_L < 0.3 to pass 4. On `sp500_pit` it averages 2.09 and peaks at 2.75.
+- **207 (data availability and ambiguities, before any backtest):**
+  - **Data start:** the cached Yahoo split actions start on 2007-01-03, the default start of `load_price_actions`. All 627 `sp500_pit` tickers are covered from then on, but there are no events before 2007. So the development period is 2007–2017.
+  - **Small ratios:** "ratio > 1" is applied as written, which includes 81 of the 351 forward events with a ratio below 1.25. These are probably stock dividends or spin-off adjustments (not verified).
+  - **Repeat splits:** a new split during the hold restarts the 252-session clock.
+  - **Eligibility:** a name must stay eligible (an index member with 252 sessions of history). It is dropped if it leaves the index.
