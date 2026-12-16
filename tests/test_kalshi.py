@@ -292,11 +292,12 @@ def test_fed_signal_has_no_lookahead():
 
 
 def test_recession_daily_uses_current_year_market():
-    markets = pd.DataFrame({"ticker": ["R25", "R26"], "close_time": pd.to_datetime(
-        ["2025-12-31 23:00", "2026-12-31 23:00"], utc=True), "volume": [1.0, 1.0]})
-    candles = pd.DataFrame({"ticker": ["R25", "R26", "R26"],
-                            "date": pd.to_datetime(["2025-12-30", "2025-12-30", "2026-01-02"]),
-                            "yes_bid_close": [0.10, 0.30, 0.40], "yes_ask_close": [0.12, 0.32, 0.42]})
+    # the 2025 market closes in January 2026, so its year comes from the ticker
+    markets = pd.DataFrame({"ticker": ["RECSSNBER-25", "KXRECSSNBER-26"], "close_time": pd.to_datetime(
+        ["2026-01-31 13:25", "2027-01-31 13:25"], utc=True), "volume": [1.0, 1.0]})
+    candles = pd.DataFrame({"ticker": ["RECSSNBER-25", "KXRECSSNBER-26", "RECSSNBER-25", "KXRECSSNBER-26"],
+                            "date": pd.to_datetime(["2025-12-30", "2025-12-30", "2026-01-02", "2026-01-02"]),
+                            "yes_bid_close": [0.10, 0.30, 0.05, 0.40], "yes_ask_close": [0.12, 0.32, 0.07, 0.42]})
     s = recession_daily(markets, candles)
     assert s.loc["2025-12-30"] == pytest.approx(0.11)
     assert s.loc["2026-01-02"] == pytest.approx(0.41)

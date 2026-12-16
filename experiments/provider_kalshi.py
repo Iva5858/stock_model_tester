@@ -12,7 +12,8 @@ docs/research/PREREGISTRATION_pm1.md).
   rate after that same meeting over the last 7 calendar days (a fixed
   meeting, so a meeting roll never shows up as a revision).
 - ``kalshi_recession``: ``p_recession`` = the implied probability of the
-  ``KXRECSSNBER`` market for the current calendar year.
+  ``KXRECSSNBER`` market about the current calendar year (year from the
+  ticker suffix; these markets close the following January).
 
 Prices: the implied probability of a market on a day is the mid of its
 closing YES bid and ask, kept only when the spread is at most
@@ -237,13 +238,19 @@ def kalshi_fed(panel, execution_lag: int = 1, refresh: bool = False, **kw):
 
 # ── recession odds ───────────────────────────────────────────────────────────
 
+def _market_year(ticker: str) -> float:
+    """Calendar year a recession market is about, from its ticker suffix
+    (``RECSSNBER-23`` -> 2023). Not its close: these close the next January."""
+    m = re.search(r"-(\d{2})$", ticker)
+    return float(2000 + int(m.group(1))) if m else np.nan
+
+
 def recession_daily(markets: pd.DataFrame, candles: pd.DataFrame) -> pd.Series:
-    """Per Eastern calendar day: implied probability of the market for that
-    day's calendar year (the market whose close falls in the latest year
-    when several do; the one with the most volume if still tied)."""
+    """Per Eastern calendar day: implied probability of the market about that
+    day's calendar year (the one with the most volume if several are)."""
     m = markets.copy()
-    m["year"] = m["close_time"].dt.tz_convert("America/New_York").dt.year
-    m = m.sort_values(["year", "volume"]).drop_duplicates("year", keep="last")
+    m["year"] = m["ticker"].map(_market_year)
+    m = m[m["year"].notna()].sort_values(["year", "volume"]).drop_duplicates("year", keep="last")
     mids = daily_mids(candles[candles["ticker"].isin(m["ticker"])])
     by_year = m.set_index("year")["ticker"]
     vals = {}
