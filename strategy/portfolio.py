@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-import pandas as pd
 
 from evaluation.results_store import ResultsStore
 from strategy.allocators.base_allocator import get_allocator

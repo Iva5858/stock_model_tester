@@ -4,7 +4,6 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 import json
-from typing import Optional
 
 import pandas as pd
 
@@ -83,7 +82,7 @@ class FileResultsStore(ResultsStore):
                             results.append((exp_dir, ticker, model, 1, "next_return"))
         return results
 
-    def _find_exp(self, exp_id: str) -> Optional[Path]:
+    def _find_exp(self, exp_id: str) -> Path | None:
         for exp_dir, *_ in self._iter_all():
             if exp_dir.name == exp_id:
                 return exp_dir

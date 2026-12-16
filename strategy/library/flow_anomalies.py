@@ -97,5 +97,3 @@ class _OvernightMomentum(BaseStrategy):
 @register_strategy("overnight_momentum")
 class OvernightMomentum(_OvernightMomentum):
     description = "Monthly: long the top decile of cumulative overnight returns (t-252..t-21)."
-
-

@@ -6,19 +6,18 @@ v3-v5 stay reproducible; hidden from ``alpha list`` unless ``--all``.
 """
 from __future__ import annotations
 
-from ..cross_sectional import (  # noqa: F401
-    BaseStrategy,
-    Momentum,
-    ResidualMomentum,
-    StrategySignal,
-    _book,
-    _held_returns,
-    np,
-    pd,
-    rebalance_mask,
-    register_strategy,
-    sparse_targets,
-)
+import numpy as np
+import pandas as pd
+
+from ..base import BaseStrategy, StrategySignal, rebalance_mask, register_strategy, sparse_targets
+from ..cross_sectional import Momentum, ResidualMomentum, _book
+
+
+def _held_returns(targets: pd.DataFrame, returns: pd.DataFrame, lag: int) -> pd.Series:
+    """Approximate daily return of a target book (no drift, no costs).
+    Used only to measure a strategy's own past risk; uses past data only."""
+    held = targets.ffill().shift(1 + lag).fillna(0.0)
+    return (held * returns.fillna(0.0)).sum(axis=1)
 
 
 @register_strategy("high_52w")

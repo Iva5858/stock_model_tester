@@ -6,16 +6,11 @@ v3-v5 stay reproducible; hidden from ``alpha list`` unless ``--all``.
 """
 from __future__ import annotations
 
-from ..event_calendar import (  # noqa: F401
-    BaseStrategy,
-    DividendMonth,
-    Seasonality,
-    StrategySignal,
-    _single_asset_frame,
-    earn_days,
-    pd,
-    register_strategy,
-)
+import pandas as pd
+
+from ..base import BaseStrategy, StrategySignal, register_strategy
+from ..event_calendar import DividendMonth, Seasonality, earn_days
+from ..market_timing import _single_asset_frame
 
 
 @register_strategy("fomc_drift")

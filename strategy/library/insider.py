@@ -6,8 +6,6 @@ point-in-time) is built by the ``insider_buys`` provider in
 """
 from __future__ import annotations
 
-import pandas as pd
-
 from .base import BaseStrategy, StrategySignal, eligible, rebalance_mask, register_strategy, sparse_targets
 
 MAX_WEIGHT = 0.10

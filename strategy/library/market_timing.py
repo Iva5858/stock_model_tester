@@ -13,7 +13,7 @@ from pandas.tseries.holiday import (AbstractHolidayCalendar, GoodFriday, Holiday
                                     USThanksgivingDay, nearest_workday)
 from pandas.tseries.offsets import CustomBusinessDay
 
-from .base import BaseStrategy, StrategySignal, rebalance_mask, register_strategy, sparse_targets
+from .base import BaseStrategy, StrategySignal, register_strategy
 
 
 def _single_asset_frame(panel, asset: str, weight: pd.Series) -> pd.DataFrame:
@@ -144,5 +144,3 @@ class TurnOfMonth(BaseStrategy):
         w.iloc[0] = float(in_window.to_numpy()[earn_day[0]])
         return StrategySignal(_single_asset_frame(panel, p["asset"], w),
                               diagnostics={"pct_time_invested": float(in_window.mean())})
-
-

@@ -7,7 +7,6 @@ survivorship note in ``data/universe.py`` before trusting long-only numbers.
 """
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 
 from .base import (BaseStrategy, StrategySignal, demean_by_group, eligible, inverse_vol,
@@ -134,12 +133,3 @@ class SectorMomentum(BaseStrategy):
         top = (rank <= p["top_n"]) & score.notna()
         w = top.astype(float).div(top.sum(axis=1).where(lambda s: s > 0), axis=0).fillna(0.0)
         return StrategySignal(sparse_targets(w, rebalance_mask(c.index, p["freq"]) & (top.sum(axis=1) > 0)))
-
-
-def _held_returns(targets: pd.DataFrame, returns: pd.DataFrame, lag: int) -> pd.Series:
-    """Approximate daily return of a target book (no drift, no costs).
-    Used only to measure a strategy's own past risk; uses past data only."""
-    held = targets.ffill().shift(1 + lag).fillna(0.0)
-    return (held * returns.fillna(0.0)).sum(axis=1)
-
-

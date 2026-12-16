@@ -12,7 +12,7 @@ import pandas as pd
 from pandas.tseries.offsets import CustomBusinessDay
 
 from .base import (BaseStrategy, StrategySignal, eligible, quantile_weights, register_strategy)
-from .market_timing import NYSECalendar, _single_asset_frame
+from .market_timing import NYSECalendar
 
 
 def _calendar(index: pd.DatetimeIndex) -> pd.DatetimeIndex:
@@ -129,5 +129,3 @@ class DividendMonth(BaseStrategy):
                     row[shorts] = -0.5 / int(shorts.sum())
             targets.loc[t] = row
         return StrategySignal(targets)
-
-

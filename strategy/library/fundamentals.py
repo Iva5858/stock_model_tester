@@ -13,10 +13,6 @@ from .base import (BaseStrategy, StrategySignal, eligible, quantile_weights, reb
                    register_strategy, sparse_targets)
 from .cross_sectional import _book
 
-_FUND_NAMES = ("gross_profitability", "roa", "accruals", "asset_growth", "share_issuance",
-               "book_to_market", "earnings_yield", "sales_growth")
-
-
 def _synthetic_fundamentals(panel) -> dict[str, pd.DataFrame]:
     """Offline stand-ins: slow, monthly-updated frames from past prices only."""
     c = panel.close
