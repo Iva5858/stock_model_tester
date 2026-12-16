@@ -78,10 +78,7 @@ def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, sta
             fresh = refresh and not _REFRESHED.get(f"{req}:{today}", False) and _due_refresh(req, today)
             pkey = (req, universe, str(today))
             if pkey not in _PROVIDED or req in _NEVER_CACHE:
-                try:
-                    _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1, refresh=fresh)
-                except TypeError:            # provider without a refresh option
-                    _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1)
+                _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1, refresh=fresh)
                 _REFRESHED[f"{req}:{today}"] = True
                 if fresh:
                     _stamp_refresh(req, today)

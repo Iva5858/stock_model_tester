@@ -174,3 +174,15 @@ def test_strategy_does_not_import_features_directly():
         src = py_file.read_text()
         assert not _has_project_import(src, "features"), \
             f"{py_file} imports from features/ directly"
+
+
+def test_every_signal_provider_takes_the_common_keywords():
+    """The live trader calls every provider as provider(panel, execution_lag=1,
+    refresh=...). A provider that rejected ``refresh`` used to be retried
+    without it, which silently skipped its data refresh."""
+    import inspect
+    from experiments.providers import get_signal_provider, list_signal_providers
+    for name in list_signal_providers():
+        params = inspect.signature(get_signal_provider(name)).parameters
+        assert "execution_lag" in params, name
+        assert "refresh" in params or any(p.kind is p.VAR_KEYWORD for p in params.values()), name
