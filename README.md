@@ -538,6 +538,16 @@ trading/
   - Every phase runs at most once per day.
 - **Records.** State is written atomically, and every decision goes to a JSONL journal. Deposits and withdrawals go to a reserve so they are never read as gains or losses.
 
+**Research agent and trading at the open** (`trading/deploy/research_agent.py`, strategy `news_regime`):
+- **The agent.** Twice per trading day it runs Claude Opus 5.5 through headless Claude Code (`claude -p`, the logged-in subscription, web search and fetch only), with a 05:45 ET morning brief and a 13:45 ET midday brief.
+- **The brief.** It is structured JSON: risk tone, sectors, single stocks, events, and a multi-horizon watchlist carried forward between runs. It also includes a full Markdown report. Everything is saved in `data/research/` and summarised on Discord.
+- **The rule.** A fixed rule turns each brief into positions. The account trades at the open (market-on-open orders, enabled with `schedule.phases: [pre_open, pre_close, post_close]`) and at the close. Rules are in [PREREGISTRATION_news.md](docs/research/PREREGISTRATION_news.md).
+- **Retirement.** Any account can retire itself permanently: `retire: {max_loss: 0.05, max_drawdown: 0.10}` liquidates and stops it. `python -m trading.deploy.main retire off --config ...` re-enables it.
+- **Commands.**
+  - `python -m trading.deploy.research_agent run --kind morning --force` runs a brief now.
+  - `python -m trading.deploy.research_agent show` prints the latest brief and the watchlist.
+  - `trading/deploy/install_launchd.sh install` schedules both the trader and the research agent.
+
 **Slack / Discord notifications** (`trading/deploy/notify.py`). Put an incoming-webhook URL in `TRADING_ALERT_WEBHOOK` in `.secrets.env`; Slack or Discord is detected from the URL.
 - **Alerts:** an aborted run, rejected orders, a stop or circuit-breaker action. Each distinct alert is sent at most once a day.
 - **Digests:** after the pre-close, the orders sent for each account; after the close, each account's equity and day P&L.

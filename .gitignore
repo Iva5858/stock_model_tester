@@ -20,3 +20,6 @@ data/cache/sec/
 # trading pipeline: runtime state and secrets
 trading/state/
 trading/deploy/.secrets.env
+
+# research agent scratch directory (empty cwd for headless claude)
+data/research/.agent_workspace/

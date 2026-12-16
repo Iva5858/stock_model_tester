@@ -193,3 +193,35 @@ def sector_etfs(start: str = "2000-01-01", end: str | None = None, refresh: bool
 @register_universe("spy")
 def spy(start: str = "2000-01-01", end: str | None = None, refresh: bool = False) -> PricePanel:
     return _build("spy", ["SPY"], {"SPY": "Index"}, start, end, refresh)
+
+
+ALL_SECTOR_ETFS = {**SECTOR_ETFS, "XLC": "Communication Services", "XLRE": "Real Estate"}
+
+
+@register_universe("sp500_etfs")
+def sp500_etfs(start: str = "2000-01-01", end: str | None = None, refresh: bool = False) -> PricePanel:
+    """Point-in-time S&P 500 stocks plus SPY and the 11 SPDR sector ETFs.
+
+    For strategies that mix single stocks, sectors and the index (the
+    news-research strategy). ``membership`` is True only for index stocks;
+    the ETFs are always tradable but never "members" (XLC and XLRE start in
+    2018 and 2015).
+    """
+    stocks = sp500_pit(start=start, end=end, refresh=refresh)
+    etfs = _build("all_sector_etfs", list(ALL_SECTOR_ETFS), dict(ALL_SECTOR_ETFS), start, end, refresh)
+    idx = stocks.close.index
+    extra = [c for c in etfs.close.columns if c not in stocks.close.columns]
+
+    def join(a: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
+        return pd.concat([a, b[extra].reindex(idx)], axis=1)
+
+    membership = pd.concat([stocks.membership,
+                            pd.DataFrame(False, index=idx, columns=extra)], axis=1)
+    panel = PricePanel(open=join(stocks.open, etfs.open), high=join(stocks.high, etfs.high),
+                       low=join(stocks.low, etfs.low), close=join(stocks.close, etfs.close),
+                       volume=join(stocks.volume, etfs.volume), membership=membership,
+                       sectors={**stocks.sectors, **{t: ALL_SECTOR_ETFS[t] for t in extra}},
+                       rf_daily=stocks.rf_daily, name="sp500_etfs")
+    panel.coverage = getattr(stocks, "coverage", None)
+    panel.coverage_info = getattr(stocks, "coverage_info", None)
+    return panel

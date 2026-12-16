@@ -16,7 +16,7 @@ A living reference for every **active** strategy in the registry: what it is, ho
 | Universe | v3 stock strategies ran on `sp500` (today's members, entered at "date added"; **survivorship-biased**). v4/v5 ran on `sp500_pit` (point-in-time membership since 1996, removed names included where free prices exist). SPY and sector-ETF strategies have no survivorship bias. |
 | Pre-registration | v4, v5 and v6 rules, parameters and pass criteria are written down before coding ([v4](research/PREREGISTRATION_v4.md), [v5](research/PREREGISTRATION_v5.md), [v6](research/PREREGISTRATION_v6.md)). v3 was not pre-registered. Changes after results are "Deviations" and count as extra trials. |
 | Pass criteria (v4+) | **Long-only stock:** holdout alpha vs `equal_weight`, Newey-West t ≥ 2.0, **and** Sharpe above SPY's. **SPY timing:** Sharpe above SPY's **and** max drawdown no worse than SPY's. **Market-neutral:** Sharpe ≥ 0.5 and PSR ≥ 0.95. A pass with development Deflated Sharpe < 0.5 is only "promising, not established". |
-| Multiple testing | 180 trials (v3 156 + v4 13 + v5 7 + v6 4). The best development Sharpe expected from luck alone is **1.10**. |
+| Multiple testing | 180 backtested trials (v3 156 + v4 13 + v5 7 + v6 4); the best development Sharpe expected from luck alone is **1.10**. `news_regime` is trial 181, forward-tested only. |
 
 Benchmark on the holdout: SPY Sharpe 0.59, CAGR 12.9%, max drawdown −34%.
 
@@ -26,6 +26,7 @@ Dev / holdout numbers come from `results/alpha/suite_v{3,4,5,6}_main/configs/<la
 
 | Strategy | Category | Universe | Rebalance | Dev Sharpe | Holdout Sharpe | Holdout max DD | Status |
 |---|---|---|---|---:|---:|---:|---|
+| `news_regime` | LLM research + rule | sp500_etfs (stocks, 11 sector ETFs, SPY) | twice daily (open, close) | – | – | – | **Paper trading (simulated, from 2026-12-16).** Forward test only: an LLM cannot be honestly backtested |
 | `buy_hold` | Benchmark | SPY | never | 0.30 | 0.59 | −34% | Benchmark |
 | `equal_weight` | Benchmark | sp500_pit | monthly | 0.56 [v4] | 0.49 | −40% | Benchmark (alpha baseline for long-only tests) |
 | `combo` | Combo | SPY + sp500_pit | when any component rebalances | – | – | – | **Paper trading (Alpaca paper)**; no backtest in any suite |
@@ -81,6 +82,30 @@ Common conventions in the rules below:
   - long-only, gross ≤ 1.0, whole shares.
 
   [RISK_OVERLAY.md](research/RISK_OVERLAY.md) tested this overlay on development data only.
+
+---
+
+## LLM research (forward test only)
+
+### `news_regime` — paper trading, simulated
+- **What:** An AI research agent reads the news twice a day and writes a structured brief. A fixed rule turns the brief into positions: the index, sector ETFs and single stocks.
+- **How it trades:**
+  - **Agent** (`trading/deploy/research_agent.py`): Claude Opus 5.5 through headless Claude Code on the owner's subscription, with web search and fetch only, run by launchd.
+    - **Morning brief (05:45 ET):** overnight markets, futures, global news, today's calendar. Traded at the open with market-on-open orders.
+    - **Midday brief (13:45 ET):** what changed since the morning. Traded at the close.
+    - Each brief has a risk score and confidence, a stand-down flag, scores for all 11 sector ETFs, up to 25 S&P 500 stocks with dated catalysts, events, a full report and sources.
+    - A **watchlist** across daily, weekly, monthly and yearly horizons is carried forward every run (new / ongoing / escalating / fading / resolved / dropped), so long-running themes are tracked for months.
+    - The agent never sizes or places trades.
+  - **Rule:**
+    - Stand-down or a stale brief (more than 3 days old) means cash.
+    - Exposure = clip(0.5 + 0.5 × risk × confidence, 0, 1).
+    - 40% of exposure goes to up to 10 stocks (score × confidence ≥ 0.4, at most 4% each).
+    - 30% goes to up to 3 sector ETFs (score ≥ 0.3).
+    - The rest goes to SPY. Long only.
+  - **Retirement:** permanent liquidation and stop at a 5% loss or a 10% drawdown of the sleeve. Only a human can re-enable it.
+- **Why it might work:** LLM readings of news headlines predicted next-day returns in Lopez-Lira & Tang (2023). Media tone predicts market returns (Tetlock 2007). Multi-agent LLM traders are an active research line (TradingAgents, Xiao et al. 2024). The evidence is young, concentrated in small caps, and decays, so this is a screening test.
+- **Evidence:** none yet. There is no backtest by design: the model already knows what happened after any past date. It is judged on the forward record only, with criteria fixed in [PREREGISTRATION_news.md](research/PREREGISTRATION_news.md) (first review after 126 trading days). Trial 181.
+- **Status:** Paper trading in `news_regime_sim.yaml` ($50k simulated). Each brief is posted to Discord and saved in `data/research/`.
 
 ---
 

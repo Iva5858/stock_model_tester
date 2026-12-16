@@ -24,6 +24,7 @@ log = logging.getLogger("trading")
 _PANELS: dict = {}
 _PROVIDED: dict = {}
 _REFRESHED: dict = {}
+_NEVER_CACHE = {"news_brief"}      # files that change during the day (morning and afternoon briefs)
 
 
 def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, start: str = "2000-01-01"):
@@ -51,13 +52,25 @@ def make_target_fn(cfg: TradingConfig, today: dt.date, refresh: bool = True, sta
             # event data (dividends, filings) is re-downloaded once per day, then shared
             fresh = refresh and not _REFRESHED.get(f"{req}:{today}", False)
             pkey = (req, universe, str(today))
-            if pkey not in _PROVIDED:
+            if pkey not in _PROVIDED or req in _NEVER_CACHE:
                 try:
                     _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1, refresh=fresh)
                 except TypeError:            # provider without a refresh option
                     _PROVIDED[pkey] = get_signal_provider(req)(panel, execution_lag=1)
                 _REFRESHED[f"{req}:{today}"] = True
             inputs[req] = _PROVIDED[pkey][0]
+        if hasattr(strat, "live_snapshot"):       # intraday decisions (research briefs): own timestamp
+            from trading.live.calendar import now_et
+            now = pd.Timestamp(now_et())                # naive US/Eastern, like brief timestamps
+            weights, decided_at = strat.live_snapshot(panel, inputs, now)
+            last = panel.close.iloc[-1]
+            bad = [t for t in weights.index[weights.abs() > 1e-9] if pd.isna(last.get(t))]
+            if bad:
+                raise RuntimeError(f"target includes names without a fresh close: {bad[:8]}")
+            log.info("signal %s (decided %s) computed in %.0fs", strat.label(), decided_at, time.time() - t0)
+            return TargetSnapshot(weights=weights.reindex(panel.close.columns, fill_value=0.0),
+                                  decided_at=pd.Timestamp(decided_at), data_through=panel.close.index[-1],
+                                  prices=panel.close.ffill().iloc[-1])
         sig = strat.generate(panel, inputs)
         if sig.session != "cc":
             raise ValueError(f"{cfg.strategy.name} trades session '{sig.session}'; production supports "
@@ -95,6 +108,22 @@ def make_closes_fn(symbols_fn, today: dt.date):
             raise RuntimeError(f"no closing prices for {today} yet")
         return raw.iloc[-1].dropna()
     return closes_fn
+
+
+def make_opens_fn(symbols_fn, today: dt.date):
+    """Today's official opening prices (for simulated market-on-open fills)."""
+    def opens_fn() -> pd.Series:
+        import yfinance as yf
+        syms = sorted(set(symbols_fn()) | {"SPY"})
+        raw = yf.download(syms, start=str(today), end=str(today + dt.timedelta(days=1)),
+                          auto_adjust=False, progress=False)["Open"]
+        if isinstance(raw, pd.Series):
+            raw = raw.to_frame(syms[0])
+        raw.index = pd.DatetimeIndex(raw.index).tz_localize(None)
+        if raw.empty or raw.index[-1].date() != today:
+            raise RuntimeError(f"no opening prices for {today} yet")
+        return raw.iloc[-1].dropna()
+    return opens_fn
 
 
 def splits_today(symbols, today: dt.date) -> dict[str, float]:

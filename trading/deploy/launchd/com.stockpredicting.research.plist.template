@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.stockpredicting.research</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__REPO__/.venv/bin/python</string>
+    <string>-m</string><string>trading.deploy.research_agent</string>
+    <string>run</string><string>--kind</string><string>auto</string>
+  </array>
+  <key>WorkingDirectory</key><string>__REPO__</string>
+  <!-- every 10 minutes; runs the morning brief from 05:45 ET and the midday brief from 13:45 ET, once each -->
+  <key>StartInterval</key><integer>600</integer>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>__HOME__/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string></dict>
+  <key>StandardOutPath</key><string>__REPO__/trading/state/research.out.log</string>
+  <key>StandardErrorPath</key><string>__REPO__/trading/state/research.err.log</string>
+  <key>ProcessType</key><string>Background</string>
+</dict>
+</plist>
