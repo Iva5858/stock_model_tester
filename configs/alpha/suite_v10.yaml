@@ -1,0 +1,35 @@
+# Suite v10: pre-registered in docs/research/PREREGISTRATION_v10.md (2026-12-16).
+# Do not change rules here without logging a deviation there.
+start: "2000-01-01"
+end: null
+dev_end: "2017-12-31"
+holdout_start: "2018-01-01"
+execution_lag: 1
+cost_bps: {sp500: 5.0, sp500_pit: 5.0, sector_etfs: 2.0, spy: 2.0}
+borrow_bps: 50.0
+financing_spread_bps: 100.0
+cost_grid: [0, 2, 5, 10, 20, 40]
+benchmark: buy_hold
+sensitivity: false
+blend: null
+prior_suites: [suite_v3_main, suite_v4_main, suite_v5_main, suite_v6_main, suite_v7_main, suite_v8_main, suite_v9_main]
+configs:
+  # references (not counted as trials)
+  - {strategy: buy_hold, reference: true}
+  - {strategy: equal_weight, reference: true}
+  - {strategy: momentum, reference: true}
+  - {strategy: rd_intensity, reference: true}   # v9 pass, shown next to its robustness check rd_broad
+  # A. Calendar and macro timing (trials 208-209)
+  - {strategy: fomc_cycle, category: timing}
+  - {strategy: oil_timing, category: timing}
+  # B. Accounting (trials 210-213)
+  - {strategy: rd_broad, category: long_only}
+  - {strategy: gross_profitability, category: long_only}
+  - {strategy: asset_growth, category: long_only}
+  - {strategy: low_accruals, category: long_only}
+  # C. SEC EDGAR events (trials 214-216)
+  - {strategy: cfo_departure, category: market_neutral}
+  - {strategy: comment_letter_short, category: market_neutral}
+  - {strategy: earnings_premium, category: long_only}
+  # D. Web attention (trial 217)
+  - {strategy: wiki_attention, category: long_only}
