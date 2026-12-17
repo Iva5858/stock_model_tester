@@ -530,7 +530,11 @@ trading/
                install_launchd.sh + launchd/ (this Mac), Dockerfile (cloud VM)
 ```
 
-**Timing is identical to the backtest.** At about 15:00 ET the trader computes the strategy's target from data through *yesterday's* close and submits **market-on-close** orders (whole shares; Alpaca takes MOC orders until 15:50 ET). After the close it records fills, and the risk overlay judges the close; any exit it demands trades at the next close. That is the engine's `execution_lag=1`.
+**Timing matches the backtest.** At about 15:00 ET the trader computes the strategy's target from data through *yesterday's* close and sends its orders (whole shares). `orders.close_order` picks the order type:
+- `moc` (the default; simulated accounts): **market-on-close** orders, filled at the official close, exactly as in the backtest.
+- `market` (Alpaca accounts): **plain market orders**, sent between 15:00 and 15:48 ET and filled within seconds, so at a price up to an hour before the close. Alpaca paper does not fill market-on-close orders reliably (24 of 25 expired unfilled on 2026-12-16), and live accounts only get them with Alpaca's premium routing.
+
+After the close it records fills and alerts on Discord if any order expired or was rejected. The risk overlay then judges the close; any exit it demands trades at the next close. That is the engine's `execution_lag=1`.
 
 **Safety**
 - **Paper by default.** Real money needs `broker.mode: live` *and* `TRADING_LIVE_CONFIRM=I_ACCEPT_REAL_MONEY_RISK` in the environment.

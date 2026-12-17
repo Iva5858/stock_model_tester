@@ -105,6 +105,8 @@ Common conventions in the rules below:
 
   [RISK_OVERLAY.md](research/RISK_OVERLAY.md) tested this overlay on development data only.
 
+  **Execution change (2026-12-17):** Alpaca paper filled only 1 of 25 market-on-close orders on 2026-12-16 (the rest expired), so the account sat in cash. It now sends plain market orders in the 15:00–15:48 ET window (`orders.close_order: market`) and fills at the price then, not at the close. The 2026-12-17 orders were replaced by hand with the same quantities as market orders (journal event `manual_order_fix`). The strategy rule is unchanged; the shadow accounts still fill at the close.
+
 ---
 
 ## LLM research (forward test only)
