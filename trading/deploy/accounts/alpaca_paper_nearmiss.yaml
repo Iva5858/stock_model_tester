@@ -38,6 +38,7 @@ risk:
   catastrophic_stop: 0.3
 orders:
   whole_shares: true
+  close_order: market   # Alpaca paper does not fill MOC orders reliably (24 of 25 expired 2026-12-16)
   min_order_notional: 25
   max_order_notional: 55000   # just above the $50k sleeve: a large SPY position needs single orders of $25-50k
   max_turnover: 2.05

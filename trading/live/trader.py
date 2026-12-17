@@ -133,7 +133,7 @@ class Trader:
         return self._trade_phase("open", dry_run=dry_run, force_time=force_time)
 
     def pre_close(self, dry_run: bool = False, force_time: bool = False) -> dict:
-        """Submit market-on-close orders."""
+        """Submit market-on-close orders (or plain market orders: ``orders.close_order``)."""
         return self._trade_phase("close", dry_run=dry_run, force_time=force_time)
 
     def retired(self) -> dict | None:
@@ -147,8 +147,9 @@ class Trader:
         scope = f"{acct_name}-"          # every order tag is '<account>-...': 'foo' never matches 'foo2-'
         phase = f"pre-{kind}"
         key = f"last_pre_{kind}"
-        tif = "opg" if kind == "open" else "cls"
-        auction = "MOO" if kind == "open" else "MOC"
+        market_close = kind == "close" and self.cfg.orders.close_order == "market"
+        tif = "opg" if kind == "open" else ("day" if market_close else "cls")
+        auction = "MOO" if kind == "open" else ("market" if market_close else "MOC")
 
         def stop(reason, level="info", **extra):
             self.journal.write(f"pre_{kind}_skipped", reason=reason, **extra)
@@ -356,6 +357,16 @@ class Trader:
             rejected = self.broker.settle(closes, opens)
             if rejected:
                 self.journal.write("sim_orders_rejected", symbols=rejected)
+        try:                               # orders that ended without a full fill
+            unfilled = self.broker.unfilled_today(self.cfg.account_name)
+        except Exception as e:
+            unfilled = []
+            self.journal.write("unfilled_check_failed", error=str(e))
+        if unfilled:
+            self.journal.write("orders_unfilled", orders=unfilled)
+            self.alert(f"[{self.cfg.account_name}] {len(unfilled)} orders did not fill today: "
+                       + "; ".join(f"{u['symbol']} {u['status']} ({u['filled_qty']:g}/{u['qty']:g})"
+                                   for u in unfilled[:8]))
         acct = self.broker.account()
         positions = self.broker.positions()
         cap = self.capital(acct.equity)

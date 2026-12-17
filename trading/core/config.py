@@ -47,6 +47,12 @@ class CapitalConfig:
 @dataclass
 class OrderConfig:
     whole_shares: bool = True     # MOC orders on Alpaca do not support fractional quantities
+    #: how the pre-close phase trades: "moc" = market-on-close auction orders (fill at
+    #: the close); "market" = plain market orders sent in the pre-close window (fill
+    #: within seconds). Alpaca paper does not fill MOC orders reliably (24 of 25
+    #: expired on 2026-12-16), so Alpaca accounts use "market"; the simulator only
+    #: models "moc".
+    close_order: str = "moc"
     min_order_notional: float = 25.0
     #: a single order above this aborts the whole run (fat-finger guard)
     max_order_notional: float = 5_000.0
@@ -147,6 +153,10 @@ class TradingConfig:
             raise ValueError("broker.mode must be 'paper' or 'live'")
         if not 0 < self.capital.fraction <= 1:
             raise ValueError("capital.fraction must be in (0, 1]")
+        if self.orders.close_order not in ("moc", "market"):
+            raise ValueError("orders.close_order must be 'moc' or 'market'")
+        if self.orders.close_order == "market" and self.broker.name == "sim":
+            raise ValueError("the simulator fills only at the close: use orders.close_order: moc")
         if self.orders.max_order_notional <= 0:
             raise ValueError("orders.max_order_notional must be positive")
         bad = set(self.schedule.phases) - set(PHASES)

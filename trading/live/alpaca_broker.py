@@ -11,6 +11,11 @@ the backtest's "decide on yesterday's close, trade at today's close" timing,
 or market-on-open (``opg``) for accounts with a pre-open phase. Alpaca takes
 MOC orders until 15:50 ET; auction orders cannot be fractional, so
 quantities are whole shares.
+
+Alpaca paper does not fill MOC orders reliably (24 of 25 expired unfilled on
+2026-12-16) and live accounts only get MOC with Alpaca's premium routing, so
+Alpaca accounts set ``orders.close_order: market``: the pre-close phase then
+sends plain market day orders (``tif="day"``) in its window instead.
 """
 from __future__ import annotations
 
@@ -22,6 +27,20 @@ from trading.core.orders import OrderIntent
 from .broker import (LIVE_CONFIRM_ENV, LIVE_CONFIRM_VALUE, AccountInfo, BaseBroker, SessionInfo,
                      register_broker)
 from .calendar import ET, now_et
+
+
+def unfilled_orders(orders, account: str) -> list[dict]:
+    """The orders (alpaca-py ``Order`` objects) with client id ``{account}-*`` that ended
+    expired or rejected; protective stops (``{account}-stop-*``) are not trades."""
+    out = []
+    for o in orders:
+        cid = str(o.client_order_id or "")
+        status = getattr(o.status, "value", str(o.status))
+        if (cid.startswith(f"{account}-") and not cid.startswith(f"{account}-stop-")
+                and status in ("expired", "rejected")):
+            out.append({"symbol": AlpacaBroker._from_alpaca(o.symbol), "status": status,
+                        "qty": float(o.qty or 0), "filled_qty": float(o.filled_qty or 0)})
+    return out
 
 
 @register_broker("alpaca")
@@ -78,13 +97,13 @@ class AlpacaBroker(BaseBroker):
         from alpaca.trading.enums import OrderSide, TimeInForce
         from alpaca.trading.requests import MarketOrderRequest
 
-        tif_enum = {"cls": TimeInForce.CLS, "opg": TimeInForce.OPG}.get(tif)
+        tif_enum = {"cls": TimeInForce.CLS, "opg": TimeInForce.OPG, "day": TimeInForce.DAY}.get(tif)
         if tif_enum is None:
             raise ValueError(f"unsupported time in force {tif!r}")
         out = []
         for i, o in enumerate(orders):
             try:
-                if o.qty != int(o.qty):
+                if tif != "day" and o.qty != int(o.qty):
                     raise ValueError("auction (MOC/MOO) orders must be whole shares")
                 req = MarketOrderRequest(symbol=self._to_alpaca(o.symbol), qty=int(o.qty),
                                          side=OrderSide.BUY if o.side == "buy" else OrderSide.SELL,
@@ -113,6 +132,15 @@ class AlpacaBroker(BaseBroker):
             self.client.cancel_order_by_id(o["id"])
             n += 1
         return n
+
+    def unfilled_today(self, account: str) -> list[dict]:
+        from alpaca.trading.enums import QueryOrderStatus
+        from alpaca.trading.requests import GetOrdersRequest
+
+        start = dt.datetime.combine(now_et().date(), dt.time(0, 0), tzinfo=ET)
+        closed = self.client.get_orders(filter=GetOrdersRequest(status=QueryOrderStatus.CLOSED, limit=500,
+                                                                after=start))
+        return unfilled_orders(closed, account)
 
     def latest_prices(self, symbols: list[str]) -> dict[str, float]:
         """Last trades from Alpaca's data API (IEX feed on free plans). Sizing with

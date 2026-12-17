@@ -65,8 +65,9 @@ class BaseBroker(ABC):
 
     @abstractmethod
     def submit(self, orders: list[OrderIntent], tag: str, tif: str = "cls") -> list[dict]:
-        """Submit auction orders one by one (a rejection does not stop the rest):
-        ``tif="cls"`` market-on-close, ``tif="opg"`` market-on-open. Returns
+        """Submit orders one by one (a rejection does not stop the rest):
+        ``tif="cls"`` market-on-close, ``tif="opg"`` market-on-open, ``tif="day"``
+        a plain market order (brokers without it raise ``ValueError``). Returns
         ``[{"symbol", "id", "error"}]``. ``tag`` starts with the account name and
         is unique per attempt; client order ids derive from it."""
 
@@ -89,3 +90,11 @@ class BaseBroker(ABC):
     def cancel_protective_stops(self, prefix: str) -> int:
         """Cancel this account's protective stops (client ids ``{prefix}-stop-*``)."""
         return 0
+
+    def unfilled_today(self, account: str) -> list[dict]:
+        """Today's orders of this account (client ids ``{account}-*``, protective stops
+        excluded) that ended without a full fill: expired or rejected, possibly after a
+        partial fill. ``[{"symbol", "status",
+        "qty", "filled_qty"}]``. Orders this code cancelled itself are not included.
+        Empty if unsupported (the simulator reports its rejections itself)."""
+        return []

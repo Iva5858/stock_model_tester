@@ -258,3 +258,87 @@ def test_state_writes_are_atomic(tmp_path):
     b._save()
     assert SimBroker(tmp_path / "s" / "sim.json").account().cash == 123.0
     assert [p.name for p in (tmp_path / "s").iterdir()] == ["sim.json"]
+
+
+# ── close orders: MOC or plain market (Alpaca paper does not fill MOC reliably) ──
+def test_close_order_config_is_validated():
+    with pytest.raises(ValueError):
+        TradingConfig.from_dict({"orders": {"close_order": "limit"}}).validate()
+    with pytest.raises(ValueError):            # the simulator only fills at the close
+        TradingConfig.from_dict({"broker": {"name": "sim"}, "orders": {"close_order": "market"}}).validate()
+    TradingConfig.from_dict({"broker": {"name": "alpaca"}, "orders": {"close_order": "market"}}).validate()
+    assert OrderConfig().close_order == "moc"
+
+
+def test_every_alpaca_account_trades_with_market_orders():
+    root = Path(__file__).parent.parent / "trading/deploy"
+    for f in sorted((root / "accounts").glob("*.yaml")) + [root / "production.yaml"]:
+        cfg = TradingConfig.load(f)
+        if cfg.broker.name == "alpaca":
+            assert cfg.orders.close_order == "market", f.name
+
+
+class _RecordingBroker(SimBroker):
+    """The simulator, recording the time in force; 'day' orders settle like MOC
+    (only for testing the trader's wiring) and unfilled orders can be injected."""
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.tifs, self.unfilled = [], []
+
+    def submit(self, orders, tag, tif="cls"):
+        self.tifs.append(tif)
+        return super().submit(orders, tag, tif="cls" if tif == "day" else tif)
+
+    def unfilled_today(self, account):
+        return self.unfilled
+
+
+def _trader_with(tmp_path, close_order):
+    w = World()
+    cfg = TradingConfig.from_dict({
+        "account_name": "t", "state_dir": str(tmp_path / "state"),
+        "broker": {"name": "sim"}, "capital": {"fraction": 1.0, "max_capital": 10000},
+        "orders": {"close_order": close_order},
+        "risk": {"stop_loss": None, "max_position_weight": 0.6, "daily_loss_limit": None,
+                 "portfolio_drawdown_limit": None, "catastrophic_stop": None},
+        "checks": {"kill_switch_file": str(tmp_path / "KILL")},
+    })
+    broker = _RecordingBroker(tmp_path / "sim.json", starting_cash=10000.0, cost_bps=0)
+    alerts = []
+    w.i = 1
+    broker.clock = dt.datetime.combine(w.days[1].date(), dt.time(15, 20))
+    return w, broker, alerts, (lambda: Trader(cfg, broker, w.target, alert_fn=alerts.append))
+
+
+@pytest.mark.parametrize("close_order,tif", [("moc", "cls"), ("market", "day")])
+def test_pre_close_sends_the_configured_order_type(tmp_path, close_order, tif):
+    w, broker, alerts, make = _trader_with(tmp_path, close_order)
+    assert make().pre_close()["status"] == "submitted"
+    assert broker.tifs == [tif]
+
+
+def test_post_close_alerts_on_unfilled_orders(tmp_path):
+    w, broker, alerts, make = _trader_with(tmp_path, "market")
+    make().pre_close()
+    broker.settle(w.px.loc[w.days[1]])
+    broker.unfilled = [{"symbol": "A", "status": "expired", "qty": 50.0, "filled_qty": 0.0}]
+    broker.clock = dt.datetime.combine(w.days[1].date(), dt.time(16, 30))
+    assert make().post_close(closes=w.px.loc[w.days[1]])["status"] == "done"
+    assert any("did not fill" in a and "A expired (0/50)" in a for a in alerts)
+
+
+def test_alpaca_unfilled_orders_filter():
+    from types import SimpleNamespace as O
+
+    from trading.live.alpaca_broker import unfilled_orders
+
+    def order(cid, status, sym="BRK.B", qty="5", filled="0"):
+        return O(client_order_id=cid, status=O(value=status), symbol=sym, qty=qty, filled_qty=filled)
+    got = unfilled_orders([order("acct-c1216-1", "expired"),
+                           order("acct-c1216-2", "filled", filled="5"),
+                           order("acct-c1216-3", "canceled"),
+                           order("acct-stop-1216", "expired"),
+                           order("acct2-c1216-1", "rejected"),
+                           order("acct-c1216-4", "rejected", sym="MSI", qty="2", filled="1")], "acct")
+    assert got == [{"symbol": "BRK-B", "status": "expired", "qty": 5.0, "filled_qty": 0.0},
+                   {"symbol": "MSI", "status": "rejected", "qty": 2.0, "filled_qty": 1.0}]

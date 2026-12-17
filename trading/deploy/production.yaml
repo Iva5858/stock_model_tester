@@ -32,6 +32,7 @@ risk:
 
 orders:
   whole_shares: true
+  close_order: market             # moc | market; Alpaca paper does not fill MOC reliably
   min_order_notional: 25
   max_order_notional: 5000        # fat-finger guard: one bigger order aborts the run
   max_turnover: 2.05
