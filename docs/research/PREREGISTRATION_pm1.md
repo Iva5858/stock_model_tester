@@ -35,14 +35,14 @@ fetched (one per market per Eastern day while it was listed).
 | KXGDP | Real GDP growth, advance estimate, ladder | 225 | 26 | 2021-06-30 → 2027-07-29 | 15.1M | 17,117 |
 | KXPAYROLLS | Nonfarm payrolls, ladder | 441 | 46 | 2023-03-10 → 2027-01-08 | 20.2M | 38,069 |
 | KXRECSSNBER | NBER recession in a calendar year | 6 | 6 | 2022-07-01 → 2028-01-31 | 11.7M | 2,070 |
-| KXHIGHNY | Daily high temperature, New York | 10,126 | 1,956 | 2021-08-05 → 2026-12-18 | 162.4M | pending |
-| KXHIGHCHI | Daily high temperature, Chicago | ~10,165 | 1,944 | 2021-08-18 → 2026-12-18 | 118.0M | pending |
-| KXHIGHMIA | Daily high temperature, Miami | ~7,936 | 1,316 | 2023-05-10 → 2026-12-18 | 110.9M | pending |
-| KXHIGHAUS | Daily high temperature, Austin | ~7,917 | 1,313 | 2023-05-10 → 2026-12-18 | 82.5M | pending |
+| KXHIGHNY | Daily high temperature, New York | 10,126 | 1,956 | 2021-08-05 → 2026-12-18 | 160.9M | 21,759 |
+| KXHIGHCHI | Daily high temperature, Chicago | ~10,165 | 1,944 | 2021-08-18 → 2026-12-18 | 118.0M | not downloaded (Deviation 1) |
+| KXHIGHMIA | Daily high temperature, Miami | ~7,936 | 1,316 | 2023-05-10 → 2026-12-18 | 110.9M | not downloaded (Deviation 1) |
+| KXHIGHAUS | Daily high temperature, Austin | ~7,917 | 1,313 | 2023-05-10 → 2026-12-18 | 82.5M | not downloaded (Deviation 1) |
 
-Weather candles were still downloading when this document was committed (about 3 hours at a
-polite request rate). Their counts are filled in by a later coverage-only commit; no rule depends
-on them. Weather market counts are from the market lists.
+Weather candles were still downloading when this document was first committed. The New York
+counts were filled in afterwards (coverage only). Chicago, Miami and Austin were not downloaded
+(Deviation 1); their market counts come from the market lists, before de-duplication.
 
 **Quotes at the experiment-A snapshot** (defined below). This counts finalized markets with a
 two-sided quote, and those with a spread of at most 5¢. Dev and holdout are split by the snapshot
@@ -57,11 +57,12 @@ candle's year (≤ 2024 / ≥ 2025). No outcome was read for this table.
 | KXCPICORE | 489 | 224 | 185 | 120 | 65 | 3¢ |
 | KXGDP | 192 | 127 | 101 | 47 | 54 | 3¢ |
 | KXPAYROLLS | 428 | 374 | 325 | 93 | 232 | 2¢ |
-| weather (4 series) | pending | | | | | |
+| KXHIGHNY | 10,114 | 7,736 | 5,117 | 2,000 | 3,117 | 4¢ |
 
 The night before an FOMC decision most KXFED strikes are already at 0 or 1 with no two-sided quote,
 hence the small counts there. Economics alone gives about 590 tradable holdout quotes, before the
-favourite filter. The weather series are what give PM-A1 and PM-A2 their power.
+favourite filter. New York weather adds about 3,100, so it is what gives PM-A1 and PM-A2 their
+power.
 
 Facts checked while building the loader:
 - Old markets keep their pre-2024 tickers (`FED-22JULY-T2.25`) but are listed under today's `KX`
@@ -115,7 +116,8 @@ Facts checked while building the loader:
 ### Common protocol (A)
 
 - **Universe:** every market of KXFED, KXFEDDECISION, KXCPI, KXCPIYOY, KXCPICORE, KXGDP,
-  KXPAYROLLS, KXHIGHNY, KXHIGHCHI, KXHIGHMIA and KXHIGHAUS. It must have `result` yes or no and a
+  KXPAYROLLS, KXHIGHNY, KXHIGHCHI, KXHIGHMIA and KXHIGHAUS (weather is New York only, per
+  Deviation 1). It must have `result` yes or no and a
   settlement value of 0 or 1. Voided and fractional markets are dropped and their number reported.
 - **Snapshot:** the last daily candle that ends at least 6 hours before the market's `close_time`.
   This is the midnight before the measured day for weather, the midnight before release day for
@@ -401,4 +403,16 @@ forward period F, and development's role by the exploratory period E:
 
 ## Deviations
 
-(none yet)
+1. **Weather restricted to New York (KXHIGHNY), 2026-12-16.**
+   - **Decision:** the owner's, made before any P&L was computed. The reason is download time,
+     about 1 hour per city at a polite request rate. Other cities can be added later as separately
+     counted trials.
+   - **What changes:** PM-A1 and PM-A2 use KXHIGHNY as their only weather series. KXHIGHCHI,
+     KXHIGHMIA and KXHIGHAUS are dropped from the experiment-A universe. Everything else is
+     unchanged: the economics series, snapshot, price bands, fees, periods and pass criteria.
+   - **Trial count:** unchanged. The plan counted the weather cities as part of one pooled universe
+     per rule, not as separate trials, so experiment A is still PM-A1..A3 and the Bonferroni divisor
+     is still 3. Adding a city later re-runs PM-A1 / PM-A2 on a different universe. That counts as a
+     new trial (PM-A4, ...) and raises the divisor for every verdict after it.
+   - **Expected effect:** fewer contracts, which makes an INSUFFICIENT verdict (below the
+     300-contract / 50-cluster minimum) more likely for PM-A2. The minimum is not lowered.
