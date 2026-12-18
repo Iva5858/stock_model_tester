@@ -39,6 +39,30 @@ os.chdir(ROOT)
 
 from trading.core.config import TradingConfig  # noqa: E402
 
+
+def _raise_open_file_limit(want: int = 10240) -> int:
+    """launchd starts jobs with a soft limit of 256 open files; yfinance's threaded
+    batch downloads need more, and then fail with "Too many open files" (50 of 500
+    tickers had no close on 2026-12-18). Raise the soft limit up to the hard limit."""
+    try:
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        target = want if hard == resource.RLIM_INFINITY else min(want, hard)
+        for n in (target, 4096, 2048):
+            if n <= soft:
+                return soft
+            try:
+                resource.setrlimit(resource.RLIMIT_NOFILE, (n, hard))
+                return n
+            except (ValueError, OSError):
+                continue
+        return soft
+    except Exception:
+        return -1
+
+
+_raise_open_file_limit()
+
 DEFAULT_CONFIG = "trading/deploy/production.yaml"
 ACCOUNTS_DIR = Path("trading/deploy/accounts")
 SECRETS = Path("trading/deploy/.secrets.env")

@@ -101,6 +101,36 @@ class PricePanel:
 
 # ── Download + cache ──────────────────────────────────────────────────────────
 
+def _failed(raw: pd.DataFrame, chunk: list[str]) -> list[str]:
+    """Tickers of a batch download that came back with no closes at all."""
+    if raw.empty or "Close" not in raw.columns.get_level_values(0):
+        return list(chunk)
+    close = raw["Close"]
+    if isinstance(close, pd.Series):
+        close = close.to_frame(chunk[0])
+    return [t for t in chunk if t not in close.columns or close[t].isna().all()]
+
+
+def _retry_failed(yf, raw: pd.DataFrame, chunk: list[str], start: str, end: str | None) -> pd.DataFrame:
+    """Download a batch's failed tickers once more, without threads (transient
+    errors such as "Too many open files" fail whole groups of a threaded batch)."""
+    bad = _failed(raw, chunk)
+    if not bad or len(bad) == len(chunk) == 1:
+        return raw
+    logger.warning("Retrying %d failed tickers (%s..%s)", len(bad), bad[0], bad[-1])
+    again = yf.download(bad, start=start, end=end, auto_adjust=True, progress=False,
+                        group_by="column", threads=False)
+    if again.empty:
+        return raw
+    if not isinstance(again.columns, pd.MultiIndex):      # one ticker: flat columns
+        again.columns = pd.MultiIndex.from_product([again.columns, bad[:1]])
+    if raw.empty:
+        return again
+    ok = [t for t in chunk if t not in bad]
+    keep = raw.loc[:, raw.columns.get_level_values(1).isin(ok)]
+    return pd.concat([keep, again], axis=1)
+
+
 def _download(tickers: list[str], start: str, end: str | None) -> dict[str, pd.DataFrame]:
     import yfinance as yf
 
@@ -110,6 +140,7 @@ def _download(tickers: list[str], start: str, end: str | None) -> dict[str, pd.D
         logger.info("Downloading %d tickers (%s..%s)", len(chunk), chunk[0], chunk[-1])
         raw = yf.download(chunk, start=start, end=end, auto_adjust=True,
                           progress=False, group_by="column", threads=True)
+        raw = _retry_failed(yf, raw, chunk, start, end)
         if raw.empty:
             continue
         for f in FIELDS:

@@ -154,8 +154,15 @@ def load_dividends(tickers: list[str], cache_dir: Path | str = DEFAULT_CACHE,
         for i in range(0, len(missing), 100):
             chunk = missing[i:i + 100]
             logger.info("Downloading dividend history for %d tickers", len(chunk))
-            raw = yf.download(chunk, start="1990-01-01", actions=True, auto_adjust=False,
-                              progress=False, group_by="column")
+            raw = None
+            for threads in (True, False):     # a failed threaded batch has no Dividends column
+                raw = yf.download(chunk, start="1990-01-01", actions=True, auto_adjust=False,
+                                  progress=False, group_by="column", threads=threads)
+                if "Dividends" in raw.columns.get_level_values(0):
+                    break
+            if "Dividends" not in raw.columns.get_level_values(0):
+                raise RuntimeError(f"dividend download failed for {len(chunk)} tickers "
+                                   f"({chunk[0]}..{chunk[-1]})")
             div = raw["Dividends"]
             if isinstance(div, pd.Series):
                 div = div.to_frame(chunk[0])
